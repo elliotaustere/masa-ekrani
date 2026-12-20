@@ -1,5 +1,14 @@
 # GM 5 Masaüstü Asistanı: Kurulum
 
+## Uygulama ile (önerilen)
+1. `Masa.apk`'yı platform-tools klasörüne koy, telefon bağlıyken: `adb install -r Masa.apk`
+2. Telefonda Home düğmesine bas, **Masa** > **Her zaman (Always)**.
+3. Ekranda **Düzenle > Posta kutusu**'na kanal adını yaz, **Kaydet**.
+
+Uygulama arayüzü https://elliotaustere.github.io/masa-ekrani/masa/ adresinden yükler. Depodaki `masa/index.html` değişince ekran 6 saat içinde kendini günceller. Hemen güncellemek için iPhone'dan `güncelle` gönder. İnternet yoksa uygulamanın içindeki kopya açılır.
+
+## Eski yöntem (Chrome ile)
+
 Ekran: piksel yazılı büyük saat, tarih ve gün, günün saatine göre değişen hareketli piksel manzara (gündüz güneş ve gezen kedi, akşam gün batımı, gece ay, yıldızlar ve uyuyan kedi), yapılacaklar listesi ve notların. Her şey senin yazdığın `masaustu.html` arayüzünde, Google uygulaması yok. Notlar ve işler telefonun içinde saklanır, internete gitmez.
 
 ## 1. Dosyayı telefona at
