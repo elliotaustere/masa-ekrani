@@ -315,6 +315,16 @@
 
 
   // ================= MEKTUP (iPhone'dan "mektup: ...") =================
+  var YARDIM = "iPhone'dan gönderebileceklerin:\n\n" +
+    "iş: ...  → Yapılacaklar\n" +
+    "düz yazı  → Notlar\n" +
+    "mektup: ...  → kedi mektup getirir\n" +
+    "kalp · kelebek  → animasyon\n" +
+    "luck · günaydın · iyi geceler  → piksel yazı\n" +
+    "yaz: ...  → istediğin piksel yazı\n" +
+    "c: ...  → Claude'a gece isteği\n" +
+    "güncelle  → ekranı yenile\n" +
+    "yardım  → bu liste";
   var mektuplar = [];
   try { mektuplar = JSON.parse(localStorage.getItem("mektuplar")) || []; } catch (e) {}
   function mektupKaydet() { localStorage.setItem("mektuplar", JSON.stringify(mektuplar)); }
@@ -982,6 +992,11 @@
       if (!m.time || Date.now() / 1000 - m.time < 120) {
         if (window.Android && Android.guncelle) Android.guncelle(); else location.reload();
       }
+      return;
+    }
+    // "yardım": komut listesini kedi mektupla getirir
+    if (/^(yardım|yardim|komutlar)$/i.test(t)) {
+      if (!m.time || Date.now() / 1000 - m.time < 600) mektupGeldi(YARDIM, Date.now());
       return;
     }
     // "c: ..." Claude'a geliştirme isteği: ekranda görünmez, biriktirilir, gece Claude'a iletilir
