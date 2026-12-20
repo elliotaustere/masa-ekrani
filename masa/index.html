@@ -275,6 +275,190 @@
   ];
   var KEDI_UYKU = ["..bb.bb.", ".bbbbbbb", "bbbbbbbb"];
 
+
+  // ================= YILDIZ KAYMASI (gece, ~10 dakikada bir) =================
+  var kayma = null, sonrakiKayma = Date.now() + 20 * 1000;
+  function yildizKaymasi(e, kapali, zemin) {
+    var gece = e.ad === "gece" || e.ad === "aksam";
+    if (!kayma && gece && !kapali && Date.now() >= sonrakiKayma) {
+      kayma = { bas: kare, x: Math.floor(W * (0.3 + Math.random() * 0.45)), y: 1 + Math.floor(Math.random() * zemin * 0.25), yon: Math.random() < 0.5 ? -1 : 1 };
+      sonrakiKayma = Date.now() + (8 + Math.random() * 4) * 60 * 1000; // 8-12 dakika sonra tekrar
+    }
+    if (!kayma) return;
+    var t = kare - kayma.bas;
+    if (t > 16) { kayma = null; return; }
+    var hx = kayma.x - kayma.yon * t * 2, hy = kayma.y + t;
+    var izRenk = ["#ffffff", "#e6ecff", "#b7c0ff", "#8a8ff0", "#5a5fb0"];
+    for (var i = izRenk.length - 1; i >= 0; i--) p(izRenk[i], hx + kayma.yon * i * 2, hy - i, 2, 1);
+    p("#ffffff", hx, hy - 1); p("#ffffff", hx, hy + 1);
+  }
+
+  // ================= SANAL KEDİ =================
+  // Günde 1 kez yemek ister, 4 saatte bir kaka yapar, günde en az 3 kez sevilmek ister.
+  var KEDI_RENK = { b: "#e8954a", d: "#c46a2a", w: "#fff1df", e: "#1b1e26", n: "#ff8fa3", i: "#ffb3c1", k: "#f5f0e6" };
+  var KEDI_GOVDE = [
+    "..........b.....b.",
+    "..........bi...ib.",
+    "b.........bbbbbbb.",
+    "b.........bebbbeb.",
+    ".b......kkbwwnwwbk",
+    ".b.bbbbbbkbbwwwbbk",
+    "..bbdbbdbbbbbbbb..",
+    "..bbbdbbdbbbwwwb..",
+    "..bbbbbbbbbbbbbb.."
+  ];
+  var KEDI_BACAK = [["...b.b.....b.b....", "...w.w.....w.w...."], ["..b...b...b...b...", "..w...w...w...w..."]];
+  var KEDI_UYUR = [
+    "....b...b.....",
+    "...bbbbbb.....",
+    "..bbkbbkbbbbb.",
+    ".bbbbnbbbdbbbb",
+    "bbbbbbbbbbdbbb",
+    ".bbbbbbbbbbbb."
+  ];
+  var BUGUN = function () { var d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); };
+  var kedi = (function () {
+    var k = null; try { k = JSON.parse(localStorage.getItem("kedi")); } catch (e) {}
+    k = k || {};
+    if (!k.sonKaka) k.sonKaka = Date.now();
+    if (!k.kakalar) k.kakalar = [];
+    if (!k.sonSevgi) k.sonSevgi = 0;
+    return k;
+  })();
+  function kediKaydet() { localStorage.setItem("kedi", JSON.stringify(kedi)); }
+  var kediX = 20, kediYon = 1, kediHal = "gez", kediHalBitis = 0, kalpler = [], pirilti = [];
+  function ackMi() { return kedi.yemekGunu !== BUGUN(); }
+  function sevgiSayisi() { return kedi.sevgiGunu === BUGUN() ? (kedi.sevgiSayisi || 0) : 0; }
+  function ilgiIstiyorMu() { return sevgiSayisi() < 3 && Date.now() - kedi.sonSevgi > 2.5 * 3600 * 1000; }
+
+  function sprite(satirlar, x, y, ayna) {
+    for (var r = 0; r < satirlar.length; r++) {
+      var sat = satirlar[r], n = sat.length;
+      for (var c = 0; c < n; c++) {
+        var ch = sat[ayna ? n - 1 - c : c];
+        if (KEDI_RENK[ch]) p(KEDI_RENK[ch], x + c, y + r);
+      }
+    }
+  }
+  function balon(x, y, ikon) {
+    p("#ffffff", x, y, 9, 7); p("#ffffff", x + 1, y - 1, 7, 1); p("#ffffff", x + 1, y + 7, 7, 1);
+    p("#ffffff", x + 2, y + 8);                                   // balonun ucu
+    if (ikon === "kalp") { p("#e8334a", x + 2, y + 2, 2, 1); p("#e8334a", x + 5, y + 2, 2, 1); p("#e8334a", x + 2, y + 3, 5, 1); p("#e8334a", x + 3, y + 4, 3, 1); p("#e8334a", x + 4, y + 5); }
+    if (ikon === "balik") { p("#4fa3d9", x + 2, y + 3, 4, 2); p("#4fa3d9", x + 6, y + 2); p("#4fa3d9", x + 6, y + 5); p("#4fa3d9", x + 7, y + 3, 1, 2); p("#1b1e26", x + 3, y + 3); }
+  }
+
+  var vuruslar = { kap: null, kakalar: [], kedi: null };
+  function sanalKedi(e, hv, zemin, ag, ev) {
+    if (!ayar.kedi) { vuruslar = { kap: null, kakalar: [], kedi: null }; return; }
+    var simdi = Date.now();
+    // 4 saatte bir kaka (en fazla 4)
+    while (simdi - kedi.sonKaka > 4 * 3600 * 1000) {
+      kedi.sonKaka += 4 * 3600 * 1000;
+      if (kedi.kakalar.length < 4) kedi.kakalar.push(0.1 + Math.random() * 0.75);
+      kediKaydet();
+    }
+    var solSinir = 4, sagSinir = Math.round(W * 0.72) - 20;
+
+    // Mama kabı (ağacın sağında). Bugün yemek verildiyse dolu görünür.
+    var kx0 = ag + 9, ky0 = zemin - 3;
+    p("#2f7fb5", kx0, ky0, 7, 1); p("#4fc3f7", kx0, ky0 + 1, 7, 2); p("#2f7fb5", kx0 + 1, ky0 + 3, 5, 0);
+    if (!ackMi()) { p("#a0522d", kx0 + 1, ky0 - 1, 5, 1); p("#c97b4a", kx0 + 2, ky0 - 1); p("#c97b4a", kx0 + 4, ky0 - 1); }
+    vuruslar.kap = [kx0 - 3, ky0 - 5, 13, 11];
+
+    // Kakalar
+    vuruslar.kakalar = [];
+    kedi.kakalar.forEach(function (fx, i) {
+      var x = Math.round(solSinir + fx * (sagSinir - solSinir)), y = zemin - 3;
+      p("#6b3f1f", x + 1, y, 2, 1); p("#6b3f1f", x, y + 1, 4, 1); p("#6b3f1f", x - 1, y + 2, 6, 1); p("#8b5a2b", x + 1, y + 1);
+      if ((kare + i * 5) % 16 < 8) { p("#9aa3ad", x, y - 2); p("#9aa3ad", x + 3, y - 3); } else { p("#9aa3ad", x + 1, y - 3); p("#9aa3ad", x + 2, y - 2); }
+      vuruslar.kakalar.push([x - 4, y - 5, 12, 11, i]);
+    });
+
+    // Kedinin hali
+    var uyku = e.ad === "gece" || hv === "yagmur" || hv === "firtina" || hv === "kar";
+    if (kediHal !== "gez" && simdi > kediHalBitis) kediHal = "gez";
+    var gx, gy, w, h;
+    if (kediHal === "yemege") {                         // mama kabına koşuyor
+      var hedef = kx0 - 12;
+      kediYon = hedef > kediX ? 1 : -1;
+      kediX += kediYon * 1.5;
+      if (Math.abs(kediX - hedef) < 2) { kediX = hedef; kediYon = 1; kediHal = "yiyor"; kediHalBitis = simdi + 7000; }
+    }
+    if (uyku && kediHal === "gez") {
+      gx = ev - 16; gy = zemin - 6; w = 14; h = 6;
+      sprite(KEDI_UYUR, gx, gy, false);
+      var z = Math.floor(kare / 8) % 3;
+      p("#ffffff", gx + 11 + z, gy - 3 - z * 2, 2, 1); p("#ffffff", gx + 12 + z, gy - 2 - z * 2); p("#ffffff", gx + 11 + z, gy - 1 - z * 2, 2, 1);
+    } else {
+      if (kediHal === "gez") {
+        kediX += kediYon * 0.5;
+        if (kediX > sagSinir) kediYon = -1; if (kediX < solSinir) kediYon = 1;
+      }
+      gx = Math.round(kediX); w = 18; h = 11; gy = zemin - h;
+      var duruyor = kediHal === "yiyor" || kediHal === "seviliyor";
+      var bacak = KEDI_BACAK[duruyor ? 0 : Math.floor(kare / 2) % 2];
+      var govde = KEDI_GOVDE.slice();
+      if (kediHal === "seviliyor") govde[3] = govde[3].replace(/e/g, "k");           // mutlu, gözler kapalı
+      if (kediHal === "yiyor" && kare % 4 < 2) govde[3] = govde[3].replace(/e/g, "k");  // yerken keyiften göz kırpar
+      var ayna = kediYon < 0;
+      sprite(govde.concat(bacak), gx, gy, ayna);
+      if (kediHal === "yiyor" && kare % 6 === 0) pirilti.push({ x: gx + 17, y: gy + 7, o: 4 });
+    }
+    vuruslar.kedi = [gx - 3, gy - 4, w + 6, h + 7];
+
+    // Kafasının üstünde istek balonu
+    var istek = [];
+    if (ackMi()) istek.push("balik");
+    if (ilgiIstiyorMu()) istek.push("kalp");
+    if (istek.length && kediHal === "gez") {
+      var ik = istek[Math.floor(kare / 16) % istek.length];
+      var bx = gx + (w > 14 ? (kediYon < 0 ? 0 : 9) : 6), by = gy - 11 + (kare % 16 < 8 ? 0 : 1);
+      balon(bx, Math.max(1, by), ik);
+    }
+
+    // Uçuşan kalpler ve pırıltılar
+    kalpler = kalpler.filter(function (k) { return k.o-- > 0; });
+    kalpler.forEach(function (k) {
+      var y = Math.round(k.y - (20 - k.o) * 0.5);
+      p("#e8334a", k.x, y, 1, 1); p("#e8334a", k.x + 2, y, 1, 1); p("#e8334a", k.x, y + 1, 3, 1); p("#e8334a", k.x + 1, y + 2);
+    });
+    pirilti = pirilti.filter(function (k) { return k.o-- > 0; });
+    pirilti.forEach(function (k) { p("#fff3a0", k.x, k.y); if (k.o > 1) { p("#ffd75e", k.x - 1, k.y); p("#ffd75e", k.x + 1, k.y); p("#ffd75e", k.x, k.y - 1); p("#ffd75e", k.x, k.y + 1); } });
+  }
+
+  function icinde(v, x, y) { return v && x >= v[0] && x <= v[0] + v[2] && y >= v[1] && y <= v[1] + v[3]; }
+  function sahneDokun(ev) {
+    var rc = sahne.getBoundingClientRect();
+    var t = ev.touches ? ev.touches[0] : ev;
+    var x = (t.clientX - rc.left) * W / rc.width, y = (t.clientY - rc.top) * H / rc.height;
+    // Kaka temizle
+    for (var i = 0; i < vuruslar.kakalar.length; i++) {
+      var v = vuruslar.kakalar[i];
+      if (icinde(v, x, y)) {
+        kedi.kakalar.splice(v[4], 1); kediKaydet();
+        for (var j = 0; j < 5; j++) pirilti.push({ x: v[0] + 2 + Math.random() * 8, y: v[1] + 2 + Math.random() * 6, o: 6 });
+        return;
+      }
+    }
+    // Mama ver (günde 1 kez)
+    if (icinde(vuruslar.kap, x, y)) {
+      if (ackMi()) {
+        kedi.yemekGunu = BUGUN(); kediKaydet();
+        kediHal = "yemege"; kediHalBitis = Date.now() + 20000;
+      }
+      return;
+    }
+    // Kediyi sev
+    if (icinde(vuruslar.kedi, x, y)) {
+      if (kedi.sevgiGunu !== BUGUN()) { kedi.sevgiGunu = BUGUN(); kedi.sevgiSayisi = 0; }
+      kedi.sevgiSayisi++; kedi.sonSevgi = Date.now(); kediKaydet();
+      if (kediHal === "gez") { kediHal = "seviliyor"; kediHalBitis = Date.now() + 3000; }
+      var v2 = vuruslar.kedi;
+      for (var k = 0; k < 4; k++) kalpler.push({ x: Math.round(v2[0] + 5 + Math.random() * 12), y: v2[1] + 4, o: 14 + k * 3 });
+    }
+  }
+  sahne.addEventListener("click", sahneDokun);
+
   function sahneCiz() {
     kare++;
     var s = new Date(), h = s.getHours() + s.getMinutes() / 60;
@@ -300,6 +484,8 @@
         if (parla) { p("#9aa3d6", yx - 1, yy); p("#9aa3d6", yx + 1, yy); p("#9aa3d6", yx, yy - 1); p("#9aa3d6", yx, yy + 1); }
       }
     }
+
+    yildizKaymasi(e, kapali, zemin);
 
     // Güneş (06-19) ve ay (19-06), gökyüzünde yay çizerek ilerler
     var gunesT = (h - 6) / 13;
@@ -355,25 +541,8 @@
     p(isik, ev + 8, zemin - 7, 4, 3);
     if (isik === "#ffd75e") p("#fff3b0", ev + 8, zemin - 7);
 
-    // Kedi: gündüz gezer; gece ya da yağmur/kar varken evin önünde uyur
-    var kediRenk = "#e8954a";
-    if (!ayar.kedi) {
-    } else if (e.ad === "gece" || hv === "yagmur" || hv === "firtina" || hv === "kar") {
-      var ux = ev - 10;
-      for (var a = 0; a < 3; a++) for (var c = 0; c < 8; c++) if (KEDI_UYKU[a][c] === "b") p(kediRenk, ux + c, zemin - 3 + a);
-      var z = Math.floor(kare / 8) % 3;
-      sx.fillStyle = "#ffffff";
-      sx.fillRect(ux + 7 + z, zemin - 7 - z * 2, 2, 1); sx.fillRect(ux + 8 + z, zemin - 6 - z * 2, 1, 1); sx.fillRect(ux + 7 + z, zemin - 5 - z * 2, 2, 1);
-    } else {
-      var yol = W - 20, adim = Math.floor(kare / 2) % (yol * 2);
-      var sag = adim < yol, kx = 5 + (sag ? adim : yol * 2 - adim);
-      var f = KEDI[Math.floor(kare / 2) % 2];
-      for (var ky = 0; ky < 5; ky++) for (var kk = 0; kk < 10; kk++) {
-        var ch = f[ky][sag ? kk : 9 - kk];
-        if (ch === "b") p(kediRenk, kx + kk, zemin - 5 + ky);
-        else if (ch === "e") p("#1b1e26", kx + kk, zemin - 5 + ky);
-      }
-    }
+    sanalKedi(e, hv, zemin, ag, ev);
+
     // Yağmur, kar, sis ve şimşek
     if (hv === "yagmur" || hv === "firtina") {
       sx.fillStyle = "#9cc7f0";
