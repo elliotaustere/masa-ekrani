@@ -93,6 +93,15 @@ public class AnaEkran extends Activity {
             runOnUiThread(new Runnable() { public void run() { AnaEkran.this.guncelle(); } });
         }
         @JavascriptInterface public String suankiAdres() { return adres(); }
+        /** Şarj seviyesi (0-1) ve şarjda olup olmadığı. */
+        @JavascriptInterface public String pil() {
+            android.content.Intent i = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (i == null) return "{\"seviye\":-1}";
+            int sv = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1), ol = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+            int dr = i.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+            boolean sarj = dr == android.os.BatteryManager.BATTERY_STATUS_CHARGING || dr == android.os.BatteryManager.BATTERY_STATUS_FULL;
+            return "{\"seviye\":" + (sv < 0 ? -1 : (float) sv / ol) + ",\"sarjda\":" + sarj + "}";
+        }
     }
 
     @Override

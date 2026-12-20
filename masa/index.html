@@ -244,10 +244,20 @@
     };
     x.send();
   }
+  // ---- Pil: tarayıcı destekliyorsa ondan, yoksa uygulamadan okunur ----
+  var pil = { seviye: null, sarjda: false };
+  function pilOku() {
+    if (window.Android && Android.pil) {
+      try { var v = JSON.parse(Android.pil()); if (v.seviye >= 0) { pil.seviye = v.seviye; pil.sarjda = v.sarjda; return; } } catch (e) {}
+    }
+    if (navigator.getBattery) navigator.getBattery().then(function (b) { pil.seviye = b.level; pil.sarjda = b.charging; }).catch(function () {});
+  }
+  pilOku(); setInterval(pilOku, 60 * 1000);
+
   var KUCUK = {
     "0": "111101101101111", "1": "010110010010111", "2": "111001111100111", "3": "111001111001111",
     "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001010010010",
-    "8": "111101111101111", "9": "111101111001111", "-": "000000111000000", "°": "010101010000000"
+    "8": "111101111101111", "9": "111101111001111", "-": "000000111000000", "°": "010101010000000", "%": "101001010100101"
   };
   function kucukYazi(metin, x, y) {
     for (var i = 0; i < metin.length; i++) {
@@ -388,6 +398,19 @@
 
     // İstanbul sıcaklığı (sol üst köşe)
     if (hava && typeof hava.sicaklik === "number") kucukYazi(Math.round(hava.sicaklik) + "°", 2, 2);
+
+    // Şarj seviyesi (sağ üst köşe): piksel pil + yüzde
+    if (pil.seviye !== null) {
+      var yuzde = Math.round(pil.seviye * 100), yazi = yuzde + "%";
+      var px0 = W - 12 - yazi.length * 4, py0 = 2;
+      var pilRenk = yuzde <= 20 && !pil.sarjda ? "#e0685a" : "#7fd17f";
+      p("#1b1e26", px0 + 1, py0 + 1, 9, 5);
+      p("#ffffff", px0, py0, 8, 5); p("#ffffff", px0 + 8, py0 + 1, 1, 3);
+      p("#1b1e26", px0 + 1, py0 + 1, 6, 3);
+      p(pilRenk, px0 + 1, py0 + 1, Math.max(1, Math.round(6 * pil.seviye)), 3);
+      if (pil.sarjda && kare % 16 < 12) { p("#ffd75e", px0 + 4, py0 + 1); p("#ffd75e", px0 + 3, py0 + 2, 2, 1); p("#ffd75e", px0 + 3, py0 + 3); }
+      kucukYazi(yazi, px0 + 11, py0);
+    }
   }
 
 
