@@ -19,7 +19,7 @@
   .saat-alani { flex: 1.15; display: flex; flex-direction: column; }
   .saat-alani { min-width: 0; }
   canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
-  #saat-tuval { height: 17vh; width: auto; align-self: flex-start; max-width: 100%; }
+  #saat-tuval { height: 30vh; width: auto; align-self: flex-start; }
   .sahne-kutu { flex: 1; min-height: 0; margin-top: 1.5vh; border: 4px solid var(--line); }
   #sahne { width: 100%; height: 100%; }
   .tarih { font-size: 5vh; margin-top: 2vh; }
@@ -63,6 +63,11 @@
   #kelebek { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center;
     justify-content: center; pointer-events: none; z-index: 21; opacity: 0; transition: opacity 0.4s; }
   #kelebek.gorunur { opacity: 1; }
+  #yazi { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center;
+    justify-content: center; pointer-events: none; z-index: 22; opacity: 0; transition: opacity 0.4s;
+    background: rgba(0,0,0,0.35); }
+  #yazi.gorunur { opacity: 1; }
+  #yazi canvas { width: auto; }
   #kelebek canvas { height: 75vh; width: auto; }
   #kalp.atiyor { animation: atis 2s ease-in-out forwards; }
   @keyframes atis {
@@ -109,8 +114,6 @@
       <button id="tam-ekran">Tam ekran</button>
       <button id="gece-dugme">Gece modu</button>
       <button id="duzenle">Düzenle</button>
-      <button id="kalp-dugme">❤</button>
-      <button id="kelebek-dugme">🦋</button>
       <span id="baglanti" class="baglanti">📡 …</span>
     </div>
     <div class="sahne-kutu" id="sahne-kutu"><canvas id="sahne"></canvas></div>
@@ -131,6 +134,7 @@
 </div>
 
 
+<div id="yazi"><canvas id="yazi-tuval" width="10" height="10"></canvas></div>
 <div id="kelebek"><canvas id="kelebek-tuval" width="29" height="21"></canvas></div>
 <div id="kalp"><canvas id="kalp-tuval" width="13" height="11"></canvas></div>
 
@@ -212,6 +216,49 @@
     return { ad: "aksam", ust: "#3a2a5e", alt: "#e46a5b", dag1: "#6b3f5e", dag2: "#4a2e48", cim: "#4a6e3a", toprak: "#5e3b2b" };
   }
 
+
+  // ================= İSTANBUL HAVA DURUMU (open-meteo.com, ücretsiz) =================
+  var hava = null;
+  try { hava = JSON.parse(localStorage.getItem("hava")); } catch (e) {}
+  function havaTuru() {
+    if (!hava || Date.now() - hava.zaman > 6 * 3600 * 1000) return null; // eski bilgiyi kullanma
+    var k = hava.kod;
+    if (k === 0 || k === 1) return "acik";
+    if (k === 2) return "bulut";
+    if (k === 3) return "kapali";
+    if (k === 45 || k === 48) return "sis";
+    if ((k >= 51 && k <= 67) || (k >= 80 && k <= 82)) return "yagmur";
+    if ((k >= 71 && k <= 77) || k === 85 || k === 86) return "kar";
+    if (k >= 95) return "firtina";
+    return "bulut";
+  }
+  function havaGetir() {
+    var x = new XMLHttpRequest();
+    x.open("GET", "https://api.open-meteo.com/v1/forecast?latitude=41.01&longitude=28.98&current_weather=true&timezone=Europe%2FIstanbul");
+    x.onload = function () {
+      try {
+        var c = JSON.parse(x.responseText).current_weather;
+        hava = { kod: c.weathercode, sicaklik: c.temperature, zaman: Date.now() };
+        localStorage.setItem("hava", JSON.stringify(hava));
+      } catch (e) {}
+    };
+    x.send();
+  }
+  var KUCUK = {
+    "0": "111101101101111", "1": "010110010010111", "2": "111001111100111", "3": "111001111001111",
+    "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001010010010",
+    "8": "111101111101111", "9": "111101111001111", "-": "000000111000000", "°": "010101010000000"
+  };
+  function kucukYazi(metin, x, y) {
+    for (var i = 0; i < metin.length; i++) {
+      var g = KUCUK[metin[i]]; if (!g) continue;
+      for (var j = 0; j < 15; j++) if (g[j] === "1") {
+        var px = x + i * 4 + (j % 3), py = y + Math.floor(j / 3);
+        p("#1b1e26", px + 1, py + 1); p("#ffffff", px, py);
+      }
+    }
+  }
+
   var KEDI = [
     ["......b.b.", "b.....bbb.", ".bbbbbbebb", ".bbbbbbbb.", ".b.b..b.b."],
     ["......b.b.", "b.....bbb.", ".bbbbbbebb", ".bbbbbbbb.", "..b.b..b.b"]
@@ -230,8 +277,12 @@
       if (t >= 0.4 && t <= 0.6) { sx.fillStyle = e.ust; for (var d = (y % 2); d < W; d += 2) sx.fillRect(d, y, 1, 1); }
     }
 
-    // Yıldızlar (gece ve alacakaranlıkta)
-    if (e.ad === "gece" || e.ad === "aksam") {
+    var hv = havaTuru();
+    var kapali = hv === "kapali" || hv === "yagmur" || hv === "kar" || hv === "firtina" || hv === "sis";
+    if (kapali) { sx.globalAlpha = 0.45; sx.fillStyle = e.ad === "gece" ? "#202436" : "#7d8794"; sx.fillRect(0, 0, W, zemin); sx.globalAlpha = 1; }
+
+    // Yıldızlar (gece ve alacakaranlıkta, gökyüzü açıksa)
+    if ((e.ad === "gece" || e.ad === "aksam") && !kapali) {
       for (var i = 0; i < 40; i++) {
         var yx = Math.floor(rastgele(i) * W), yy = Math.floor(rastgele(i + 99) * zemin * 0.5);
         var parla = (kare + i * 7) % 40 < 3;
@@ -242,7 +293,8 @@
 
     // Güneş (06-19) ve ay (19-06), gökyüzünde yay çizerek ilerler
     var gunesT = (h - 6) / 13;
-    if (gunesT >= 0 && gunesT <= 1) {
+    if (kapali) {
+    } else if (gunesT >= 0 && gunesT <= 1) {
       var gx = Math.round(4 + gunesT * (W - 12)), gy = Math.round(zemin - 8 - Math.sin(Math.PI * gunesT) * (zemin - 14));
       sx.fillStyle = "#ffd75e"; sx.fillRect(gx + 1, gy, 4, 6); sx.fillRect(gx, gy + 1, 6, 4);
       p("#fff3b0", gx + 1, gy + 1, 2, 2);
@@ -253,11 +305,12 @@
       sx.fillStyle = e.ust; sx.fillRect(ax + 3, ay, 3, 4); p(e.ust, ax + 5, ay + 4);
     }
 
-    // Bulutlar (gündüz)
-    if (e.ad !== "gece") {
-      for (var b = 0; b < 3; b++) {
-        var bx = Math.round((kare * (0.15 + b * 0.05) + b * 40) % (W + 30)) - 15, by = 4 + b * 6;
-        var bulut = e.ad === "gunduz" ? "#ffffff" : "#f6c3a8";
+    // Bulutlar: hava durumuna göre sayısı ve rengi değişir
+    var bulutSay = hv === "acik" ? 1 : hv === "bulut" ? 5 : kapali ? 7 : 3;
+    if (e.ad !== "gece" || hv === "bulut" || kapali) {
+      for (var b = 0; b < bulutSay; b++) {
+        var bx = Math.round((kare * (0.15 + (b % 3) * 0.05) + b * 37) % (W + 30)) - 15, by = 3 + (b * 5) % 18;
+        var bulut = kapali ? (e.ad === "gece" ? "#3a3f55" : "#a3abb5") : e.ad === "gece" ? "#4a5070" : e.ad === "gunduz" ? "#ffffff" : "#f6c3a8";
         sx.fillStyle = bulut; sx.fillRect(bx, by + 2, 14, 3); sx.fillRect(bx + 3, by, 6, 3); sx.fillRect(bx + 8, by + 1, 4, 2);
       }
     }
@@ -292,10 +345,10 @@
     p(isik, ev + 8, zemin - 7, 4, 3);
     if (isik === "#ffd75e") p("#fff3b0", ev + 8, zemin - 7);
 
-    // Kedi: gündüz gezer, gece evin önünde uyur
+    // Kedi: gündüz gezer; gece ya da yağmur/kar varken evin önünde uyur
     var kediRenk = "#e8954a";
     if (!ayar.kedi) {
-    } else if (e.ad === "gece") {
+    } else if (e.ad === "gece" || hv === "yagmur" || hv === "firtina" || hv === "kar") {
       var ux = ev - 10;
       for (var a = 0; a < 3; a++) for (var c = 0; c < 8; c++) if (KEDI_UYKU[a][c] === "b") p(kediRenk, ux + c, zemin - 3 + a);
       var z = Math.floor(kare / 8) % 3;
@@ -311,8 +364,45 @@
         else if (ch === "e") p("#1b1e26", kx + kk, zemin - 5 + ky);
       }
     }
+    // Yağmur, kar, sis ve şimşek
+    if (hv === "yagmur" || hv === "firtina") {
+      sx.fillStyle = "#9cc7f0";
+      for (var ri = 0; ri < W * 0.6; ri++) {
+        var ryy = Math.floor((rastgele(ri + 300) * H + kare * 2.5) % (zemin + 2));
+        var rxx = Math.floor((rastgele(ri + 500) * W - ryy * 0.3 + W) % W);
+        sx.fillRect(rxx, ryy, 1, 2);
+      }
+      if (hv === "firtina" && kare % 70 < 2) { sx.globalAlpha = 0.6; sx.fillStyle = "#ffffff"; sx.fillRect(0, 0, W, H); sx.globalAlpha = 1; }
+    } else if (hv === "kar") {
+      sx.fillStyle = "#ffffff";
+      for (var si = 0; si < W * 0.4; si++) {
+        var syy = Math.floor((rastgele(si + 700) * H + kare * 0.6) % zemin);
+        var sxx = Math.floor((rastgele(si + 900) * W + Math.sin((kare + si * 9) / 10) * 2 + W) % W);
+        sx.fillRect(sxx, syy, 1, 1);
+      }
+    } else if (hv === "sis") {
+      sx.globalAlpha = 0.35; sx.fillStyle = "#d8dde3";
+      for (var fb = 0; fb < 4; fb++) sx.fillRect(0, zemin - 4 - fb * 7 + Math.round(Math.sin((kare + fb * 30) / 25)), W, 3);
+      sx.globalAlpha = 1;
+    }
+
+    // İstanbul sıcaklığı (sol üst köşe)
+    if (hava && typeof hava.sicaklik === "number") kucukYazi(Math.round(hava.sicaklik) + "°", 2, 2);
   }
 
+
+  // Liste boşsa ana ekranda görünmez; iPhone'dan bir şey gelince açılır.
+  var sonGorunum = "";
+  function panelGorunurluk() {
+    if (typeof ayar === "undefined" || !ayar.saatYeri) return;
+    var isGoster = ayar.isler && isler.length > 0;
+    var notGoster = ayar.notlar && notlar.length > 0;
+    $("panel-isler").classList.toggle("gizli", !isGoster);
+    $("panel-notlar").classList.toggle("gizli", !notGoster);
+    $("paneller").classList.toggle("gizli", !isGoster && !notGoster);
+    var g = isGoster + "" + notGoster;
+    if (g !== sonGorunum) { sonGorunum = g; setTimeout(ayarUygula, 0); }
+  }
 
   // ---- Yapılacaklar ----
   function islerCiz() {
@@ -330,6 +420,7 @@
     });
     var kalan = isler.filter(function (x) { return !x.bitti; }).length;
     $("ozet").textContent = kalan ? kalan + " iş seni bekliyor" : (isler.length ? "Bugünkü işlerin bitti 👏" : "");
+    panelGorunurluk();
   }
   $("is-formu").onsubmit = function (e) {
     e.preventDefault();
@@ -354,6 +445,7 @@
       li.querySelector(".sil").onclick = function () { notlar.splice(i, 1); yaz("notlar", notlar); notlarCiz(); };
       ul.appendChild(li);
     });
+    panelGorunurluk();
   }
   $("not-formu").onsubmit = function (e) {
     e.preventDefault();
@@ -391,7 +483,6 @@
     void el.offsetWidth; // animasyonu baştan başlat
     el.classList.add("atiyor");
   }
-  $("kalp-dugme").onclick = kalpGoster;
 
 
   // ================= PİKSEL KELEBEK =================
@@ -450,7 +541,99 @@
       if (kare > 32) clearInterval(kelZaman);
     }, 110);
   }
-  $("kelebek-dugme").onclick = kelebekGoster;
+
+
+  // ================= PİKSEL YAZI (luck, günaydın, iyi geceler, yaz: ...) =================
+  var HARF = {
+    A: [".111.","1...1","1...1","11111","1...1","1...1","1...1"], B: ["1111.","1...1","1...1","1111.","1...1","1...1","1111."],
+    C: [".1111","1....","1....","1....","1....","1....",".1111"], D: ["1111.","1...1","1...1","1...1","1...1","1...1","1111."],
+    E: ["11111","1....","1....","1111.","1....","1....","11111"], F: ["11111","1....","1....","1111.","1....","1....","1...."],
+    G: [".1111","1....","1....","1.111","1...1","1...1",".1111"], H: ["1...1","1...1","1...1","11111","1...1","1...1","1...1"],
+    I: [".111.","..1..","..1..","..1..","..1..","..1..",".111."], J: ["..111","...1.","...1.","...1.","...1.","1..1.",".11.."],
+    K: ["1...1","1..1.","1.1..","11...","1.1..","1..1.","1...1"], L: ["1....","1....","1....","1....","1....","1....","11111"],
+    M: ["1...1","11.11","1.1.1","1.1.1","1...1","1...1","1...1"], N: ["1...1","11..1","1.1.1","1..11","1...1","1...1","1...1"],
+    O: [".111.","1...1","1...1","1...1","1...1","1...1",".111."], P: ["1111.","1...1","1...1","1111.","1....","1....","1...."],
+    Q: [".111.","1...1","1...1","1...1","1.1.1","1..1.",".11.1"], R: ["1111.","1...1","1...1","1111.","1.1..","1..1.","1...1"],
+    S: [".1111","1....","1....",".111.","....1","....1","1111."], T: ["11111","..1..","..1..","..1..","..1..","..1..","..1.."],
+    U: ["1...1","1...1","1...1","1...1","1...1","1...1",".111."], V: ["1...1","1...1","1...1","1...1","1...1",".1.1.","..1.."],
+    W: ["1...1","1...1","1...1","1.1.1","1.1.1","1.1.1",".1.1."], X: ["1...1","1...1",".1.1.","..1..",".1.1.","1...1","1...1"],
+    Y: ["1...1","1...1",".1.1.","..1..","..1..","..1..","..1.."], Z: ["11111","....1","...1.","..1..",".1...","1....","11111"],
+    "!": ["..1..","..1..","..1..","..1..","..1..",".....","..1.."], "?": [".111.","1...1","....1","..11.","..1..",".....","..1.."],
+    ".": [".....",".....",".....",".....",".....",".....","..1.."], ",": [".....",".....",".....",".....",".....","..1..",".1..."],
+    "'": ["..1..","..1..",".....",".....",".....",".....","....."], ":": [".....","..1..",".....",".....",".....","..1..","....."],
+    "-": [".....",".....",".....",".111.",".....",".....","....."], "<": ["...1.","..1..",".1...","1....",".1...","..1..","...1."],
+    "3": RAKAM["3"]
+  };
+  for (var rk in RAKAM) HARF[rk] = RAKAM[rk];
+  // Türkçe harfler: temel harf + işaret
+  var ISARET = { "Ç": ["C", "c"], "Ş": ["S", "c"], "Ğ": ["G", "b"], "İ": ["I", "n"], "Ö": ["O", "u"], "Ü": ["U", "u"] };
+  var YAZI_TEMA = {
+    sans:  { renk: ["#fff3a0", "#ffd75e", "#7fd17f", "#3fae5a"], golge: "#1d3b24", isilti: "#fff3a0" },
+    sabah: { renk: ["#fff3b0", "#ffd75e", "#ffb347", "#ff8a3d"], golge: "#5a2a10", isilti: "#ffffff" },
+    gece:  { renk: ["#e6e9ff", "#b7c0ff", "#8a8ff0", "#6a5acd"], golge: "#141a3a", isilti: "#ffffff" },
+    pembe: { renk: ["#ffe0f0", "#ffb3d9", "#ff7eb6", "#e0428f"], golge: "#4a1036", isilti: "#ffffff" }
+  };
+  var yaziZaman = null, yaziTuval = $("yazi-tuval").getContext("2d");
+  function satirlaraBol(metin, enCok) {
+    var kelimeler = metin.split(/\s+/), satirlar = [], s = "";
+    kelimeler.forEach(function (k) {
+      if (!s) s = k; else if ((s + " " + k).length <= enCok) s += " " + k; else { satirlar.push(s); s = k; }
+    });
+    if (s) satirlar.push(s);
+    return satirlar.slice(0, 3);
+  }
+  function pikselYazi(metin, temaAdi) {
+    var tema = YAZI_TEMA[temaAdi] || YAZI_TEMA.pembe;
+    metin = metin.toLocaleUpperCase("tr-TR").replace("İ", "İ");
+    var satirlar = satirlaraBol(metin, 12);
+    var enGenis = 0;
+    satirlar.forEach(function (st) { enGenis = Math.max(enGenis, st.length * 6 - 1); });
+    var W2 = enGenis + 8, SH = 12, H2 = satirlar.length * SH + 6;
+    var c = $("yazi-tuval"); c.width = W2; c.height = H2;
+    var oran = W2 / H2;
+    c.style.height = Math.min(window.innerHeight * 0.7, window.innerWidth * 0.92 / oran) + "px";
+    var toplamHarf = satirlar.join("").length, kare = 0, isiltilar = [];
+    function ciz() {
+      var k = yaziTuval; k.clearRect(0, 0, W2, H2);
+      var noktalar = [];
+      var sayac = 0;
+      satirlar.forEach(function (st, si) {
+        var bas = Math.floor((W2 - (st.length * 6 - 1)) / 2);
+        for (var i = 0; i < st.length; i++, sayac++) {
+          if (sayac > kare / 1.5) return;               // harfler tek tek belirir
+          var ch = st[i], isr = null;
+          if (ISARET[ch]) { isr = ISARET[ch][1]; ch = ISARET[ch][0]; }
+          var g = HARF[ch]; if (!g) continue;
+          var x0 = bas + i * 6, y0 = 4 + si * SH + Math.round(Math.sin((kare + sayac * 3) / 4) * 1);
+          var cizNokta = function (x, y, renk) { noktalar.push([x, y, renk]); };
+          for (var y = 0; y < 7; y++) for (var x = 0; x < 5; x++)
+            if (g[y][x] === "1") cizNokta(x0 + x, y0 + y, tema.renk[Math.min(3, Math.floor(y / 2))]);
+          if (isr === "n") cizNokta(x0 + 2, y0 - 2, tema.renk[0]);
+          if (isr === "u") { cizNokta(x0 + 1, y0 - 2, tema.renk[0]); cizNokta(x0 + 3, y0 - 2, tema.renk[0]); }
+          if (isr === "b") { cizNokta(x0 + 1, y0 - 3, tema.renk[0]); cizNokta(x0 + 3, y0 - 3, tema.renk[0]); cizNokta(x0 + 2, y0 - 2, tema.renk[0]); }
+          if (isr === "c") cizNokta(x0 + 2, y0 + 7, tema.renk[3]);
+        }
+      });
+      // Önce gölgeler, sonra harfler (gölge harfin üstüne binmesin)
+      k.fillStyle = tema.golge;
+      noktalar.forEach(function (n) { k.fillRect(n[0] + 1, n[1] + 1, 1, 1); });
+      noktalar.forEach(function (n) { k.fillStyle = n[2]; k.fillRect(n[0], n[1], 1, 1); });
+      if (kare % 2 === 0) isiltilar.push({ x: Math.floor(Math.random() * W2), y: Math.floor(Math.random() * H2), o: 5 });
+      isiltilar = isiltilar.filter(function (i) { return i.o-- > 0; });
+      isiltilar.forEach(function (i) {
+        k.fillStyle = tema.isilti; k.fillRect(i.x, i.y, 1, 1);
+        if (i.o > 2) { k.fillStyle = tema.renk[1]; k.fillRect(i.x - 1, i.y, 1, 1); k.fillRect(i.x + 1, i.y, 1, 1); k.fillRect(i.x, i.y - 1, 1, 1); k.fillRect(i.x, i.y + 1, 1, 1); }
+      });
+    }
+    var el = $("yazi"); clearInterval(yaziZaman);
+    el.classList.add("gorunur"); ciz();
+    var bitis = Math.round(toplamHarf * 1.5) + 40;           // tüm harfler + ~4 saniye
+    yaziZaman = setInterval(function () {
+      kare++; ciz();
+      if (kare === bitis) el.classList.remove("gorunur");
+      if (kare > bitis + 6) clearInterval(yaziZaman);
+    }, 100);
+  }
 
   // ================= iPHONE'DAN MESAJ (ntfy.sh) =================
   // iPhone'dan https://ntfy.sh/KANAL adresine gönderilen yazılar buraya düşer.
@@ -476,6 +659,14 @@
       }
       return;
     }
+    // Piksel yazılar
+    var taze = !m.time || Date.now() / 1000 - m.time < 120;
+    var kucukT = t.toLocaleLowerCase("tr-TR");
+    if (/^(luck|good luck|iyi şanslar)!?$/.test(kucukT)) { if (taze) pikselYazi("GOOD LUCK!", "sans"); return; }
+    if (/^(günaydın|gunaydin)!?$/.test(kucukT)) { if (taze) pikselYazi("GÜNAYDIN!", "sabah"); return; }
+    if (/^(iyi geceler|ıyı geceler|iyi gaceler)!?$/.test(kucukT)) { if (taze) pikselYazi("İYİ GECELER!", "gece"); return; }
+    var yazM = t.match(/^yaz\s*:\s*(.+)$/i);
+    if (yazM) { if (taze) pikselYazi(yazM[1].slice(0, 36), "pembe"); return; }
     // "kelebek" ya da 🦋 gelirse kelebek uçar
     if (/^(kelebek|🦋)$/i.test(t)) {
       if (!m.time || Date.now() / 1000 - m.time < 120) kelebekGoster();
@@ -549,13 +740,13 @@
     for (var v in tema) document.documentElement.style.setProperty(v, tema[v]);
     $("ekran").classList.toggle("sag", ayar.saatYeri === "sag");
     $("paneller").classList.toggle("ters", ayar.sira === "notlar");
-    $("panel-isler").classList.toggle("gizli", !ayar.isler);
-    $("panel-notlar").classList.toggle("gizli", !ayar.notlar);
-    $("paneller").classList.toggle("gizli", !ayar.isler && !ayar.notlar);
+    panelGorunurluk();
     $("sahne-kutu").classList.toggle("gizli", !ayar.manzara);
     var dikey = window.innerHeight > window.innerWidth;
-    var boy = { kucuk: 11, orta: 17, buyuk: 24 }[ayar.saatBoyu] || 17;
-    $("saat-tuval").style.height = (dikey ? boy * 0.55 : boy) + "vh";
+    var boy = { kucuk: 18, orta: 30, buyuk: 42 }[ayar.saatBoyu] || 30;
+    var px = window.innerHeight * (dikey ? boy * 0.55 : boy) / 100;
+    var sigacak = $("saat-tuval").parentNode.clientWidth * 7 / 25; // sütuna sığsın, oran bozulmasın
+    $("saat-tuval").style.height = Math.floor(Math.min(px, sigacak)) + "px";
     if (elleGece === null) saatGuncelle();
     sahneBoyutla();
   }
@@ -615,6 +806,7 @@
   if (window.Android) $("tam-ekran").classList.add("gizli");
   islerCiz(); notlarCiz(); saatGuncelle();
   ntfyBaslat();
+  havaGetir(); setInterval(havaGetir, 30 * 60 * 1000);
   window.addEventListener("resize", ayarUygula); ayarUygula();
   sahneCiz(); setInterval(sahneCiz, 125);
   setInterval(saatGuncelle, 1000);
