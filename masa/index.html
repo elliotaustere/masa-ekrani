@@ -63,6 +63,21 @@
   #kelebek { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center;
     justify-content: center; pointer-events: none; z-index: 21; opacity: 0; transition: opacity 0.4s; }
   #kelebek.gorunur { opacity: 1; }
+  #mektup { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; align-items: center;
+    justify-content: center; background: rgba(10,8,20,0); pointer-events: none; transition: background 0.6s; }
+  #mektup.goster { background: rgba(10,8,20,0.75); pointer-events: auto; }
+  #zarf-tuval { position: absolute; height: 40vh; width: auto; transform: scale(0.05) translateY(60vh); opacity: 0;
+    transition: transform 1s cubic-bezier(.2,1.3,.4,1), opacity 0.4s; }
+  #mektup.goster #zarf-tuval { transform: scale(1); opacity: 1; }
+  #mektup.kagitli #zarf-tuval { transform: translateY(32vh) scale(0.8); opacity: 0.35; }
+  #kagit { position: relative; background: #fffaf0; color: #3a2a1a; border: 6px solid #c9a46a; box-shadow: 8px 8px 0 #7a5a3a;
+    width: 70vw; max-height: 80vh; overflow-y: auto; padding: 4vh 4vw; opacity: 0; transform: translateY(20vh) scale(0.2);
+    transition: transform 0.9s cubic-bezier(.2,1.2,.4,1), opacity 0.5s; }
+  #mektup.kagitli #kagit { opacity: 1; transform: translateY(0) scale(1); }
+  #kagit-baslik { font-size: 3vh; color: #b0485e; margin-bottom: 2vh; letter-spacing: 0.05em; }
+  #kagit-yazi { font-family: Georgia, "Times New Roman", serif; font-size: 5vh; line-height: 1.35; white-space: pre-wrap; min-height: 6vh; }
+  #kagit-tarih { margin-top: 3vh; font-size: 2.6vh; color: #8a7458; text-align: right; }
+  #kagit-not { margin-top: 1vh; font-size: 2.2vh; color: #b5a48a; text-align: center; }
   #yazi { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center;
     justify-content: center; pointer-events: none; z-index: 22; opacity: 0; transition: opacity 0.4s;
     background: rgba(0,0,0,0.35); }
@@ -134,6 +149,10 @@
 </div>
 
 
+<div id="mektup">
+  <canvas id="zarf-tuval" width="32" height="26"></canvas>
+  <div id="kagit"><div id="kagit-baslik">💌 Mektubun var</div><div id="kagit-yazi"></div><div id="kagit-tarih"></div><div id="kagit-not">kapatmak için dokun</div></div>
+</div>
 <div id="yazi"><canvas id="yazi-tuval" width="10" height="10"></canvas></div>
 <div id="kelebek"><canvas id="kelebek-tuval" width="29" height="21"></canvas></div>
 <div id="kalp"><canvas id="kalp-tuval" width="13" height="11"></canvas></div>
@@ -293,6 +312,67 @@
     p("#ffffff", hx, hy - 1); p("#ffffff", hx, hy + 1);
   }
 
+
+  // ================= MEKTUP (iPhone'dan "mektup: ...") =================
+  var mektuplar = [];
+  try { mektuplar = JSON.parse(localStorage.getItem("mektuplar")) || []; } catch (e) {}
+  function mektupKaydet() { localStorage.setItem("mektuplar", JSON.stringify(mektuplar)); }
+  function mektupGeldi(metin, zaman) {
+    mektuplar.push({ metin: metin, zaman: zaman });
+    mektupKaydet();
+    if (kediHal !== "mektup") { kediX = -18; kediYon = 1; kediHal = "mektup"; }  // kedi soldan koşarak getirir
+  }
+  var mektupAcik = false;
+  function zarfCiz(acilma) {
+    // acilma: 0 kapalı, 1 tamamen açık. 32x26 piksel zarf.
+    var c = $("zarf-tuval").getContext("2d"), Wz = 32, Hz = 26, ust = 8;
+    c.clearRect(0, 0, Wz, Hz);
+    function n(renk, x, y, w, h) { c.fillStyle = renk; c.fillRect(x, y, w || 1, h || 1); }
+    // Açılan kapak (arkada, yukarı doğru)
+    if (acilma > 0) {
+      var tepe = Math.round(ust - acilma * 8);
+      for (var y = tepe; y <= ust; y++) {
+        var gen = Math.round((y - tepe) / Math.max(1, ust - tepe) * 15);
+        n("#e8d4ad", 16 - gen, y, gen * 2, 1);
+      }
+      n("#7a5a3a", 15, tepe, 2, 1);
+    }
+    n("#7a5a3a", 0, ust, Wz, Hz - ust); n("#f6e7c8", 1, ust + 1, Wz - 2, Hz - ust - 2);
+    for (var i = 0; i < 15; i++) { n("#c9a46a", 1 + i, Hz - 2 - Math.round(i * 0.55)); n("#c9a46a", Wz - 2 - i, Hz - 2 - Math.round(i * 0.55)); }
+    if (acilma === 0) {                                     // kapalı kapak ve mühür
+      for (var j = 0; j < 15; j++) { n("#b8935c", 1 + j, ust + 1 + Math.round(j * 0.6)); n("#b8935c", Wz - 2 - j, ust + 1 + Math.round(j * 0.6)); }
+      n("#e8334a", 14, ust + 8, 4, 2); n("#e8334a", 13, ust + 9, 6, 2); n("#e8334a", 14, ust + 11, 4, 1); n("#ff8fa3", 14, ust + 8);
+    }
+  }
+  function mektupAc() {
+    if (mektupAcik || !mektuplar.length) return;
+    mektupAcik = true;
+    var m = mektuplar[0], el = $("mektup"), zarf = $("zarf-tuval"), kagit = $("kagit"), yazi = $("kagit-yazi");
+    yazi.textContent = ""; $("kagit-tarih").textContent = "";
+    zarfCiz(0);
+    el.className = "goster";                                  // zarf büyür
+    setTimeout(function () {                                  // kapak yavaşça açılır
+      var a = 0, t = setInterval(function () { a += 0.1; zarfCiz(Math.min(1, a)); if (a >= 1) clearInterval(t); }, 70);
+    }, 1100);
+    setTimeout(function () {                                  // kâğıt çıkar ve büyür
+      el.className = "goster kagitli";
+      var d = new Date(m.zaman || Date.now());
+      $("kagit-tarih").textContent = d.getDate() + " " + AYLAR[d.getMonth()] + " " + iki(d.getHours()) + ":" + iki(d.getMinutes());
+      var i = 0, metin = m.metin;
+      var yazT = setInterval(function () {                    // harf harf yazılır
+        i++; yazi.textContent = metin.slice(0, i);
+        if (i >= metin.length) clearInterval(yazT);
+      }, 45);
+      el.onclick = function () {                              // dokununca kapanır ve silinir
+        clearInterval(yazT);
+        el.className = "";
+        el.onclick = null;
+        mektuplar.shift(); mektupKaydet();
+        setTimeout(function () { mektupAcik = false; }, 600);
+      };
+    }, 2000);
+  }
+
   // ================= SANAL KEDİ =================
   // Günde 1 kez yemek ister, 4 saatte bir kaka yapar, günde en az 3 kez sevilmek ister.
   var KEDI_RENK = { b: "#e8954a", d: "#c46a2a", w: "#fff1df", e: "#1b1e26", n: "#ff8fa3", i: "#ffb3c1", k: "#f5f0e6" };
@@ -347,7 +427,7 @@
     if (ikon === "balik") { p("#4fa3d9", x + 2, y + 3, 4, 2); p("#4fa3d9", x + 6, y + 2); p("#4fa3d9", x + 6, y + 5); p("#4fa3d9", x + 7, y + 3, 1, 2); p("#1b1e26", x + 3, y + 3); }
   }
 
-  var vuruslar = { kap: null, kakalar: [], kedi: null };
+  var vuruslar = { kap: null, kakalar: [], kedi: null, mektup: null };
   function sanalKedi(e, hv, zemin, ag, ev) {
     if (!ayar.kedi) { vuruslar = { kap: null, kakalar: [], kedi: null }; return; }
     var simdi = Date.now();
@@ -376,8 +456,14 @@
 
     // Kedinin hali
     var uyku = e.ad === "gece" || hv === "yagmur" || hv === "firtina" || hv === "kar";
-    if (kediHal !== "gez" && simdi > kediHalBitis) kediHal = "gez";
-    var gx, gy, w, h;
+    if (kediHal !== "gez" && kediHal !== "mektup" && simdi > kediHalBitis) kediHal = "gez";
+    if (mektuplar.length && kediHal === "gez") kediHal = "mektup";            // mektup varsa uyanıp getirir
+    if (!mektuplar.length && kediHal === "mektup") kediHal = "gez";
+    var gx, gy, w, h, mektupHedef = Math.round(W * 0.42);
+    if (kediHal === "mektup") {
+      if (Math.abs(kediX - mektupHedef) > 1) { kediYon = mektupHedef > kediX ? 1 : -1; kediX += kediYon * 0.8; }
+      else { kediX = mektupHedef; kediYon = 1; }
+    }
     if (kediHal === "yemege") {                         // mama kabına koşuyor
       var hedef = kx0 - 12;
       kediYon = hedef > kediX ? 1 : -1;
@@ -395,7 +481,7 @@
         if (kediX > sagSinir) kediYon = -1; if (kediX < solSinir) kediYon = 1;
       }
       gx = Math.round(kediX); w = 18; h = 11; gy = zemin - h;
-      var duruyor = kediHal === "yiyor" || kediHal === "seviliyor";
+      var duruyor = kediHal === "yiyor" || kediHal === "seviliyor" || (kediHal === "mektup" && kediX === mektupHedef);
       var bacak = KEDI_BACAK[duruyor ? 0 : Math.floor(kare / 2) % 2];
       var govde = KEDI_GOVDE.slice();
       if (kediHal === "seviliyor") govde[3] = govde[3].replace(/e/g, "k");           // mutlu, gözler kapalı
@@ -406,11 +492,26 @@
     }
     vuruslar.kedi = [gx - 3, gy - 4, w + 6, h + 7];
 
+    // Ağzındaki zarf
+    vuruslar.mektup = null;
+    if (kediHal === "mektup") {
+      var vardi = kediX === mektupHedef;
+      var zx = kediYon < 0 ? gx - 5 : gx + 13, zy = gy + 5 + (!vardi && kare % 4 < 2 ? 1 : 0);
+      if (vardi && kare % 12 < 6) p("#ffd75e", zx - 1, zy - 1, 11, 8);       // dikkat çeken parıltı
+      p("#7a5a3a", zx, zy, 9, 6); p("#f6e7c8", zx + 1, zy + 1, 7, 4);
+      p("#c9a46a", zx + 1, zy + 1); p("#c9a46a", zx + 2, zy + 2); p("#c9a46a", zx + 3, zy + 3);
+      p("#c9a46a", zx + 7, zy + 1); p("#c9a46a", zx + 6, zy + 2); p("#c9a46a", zx + 5, zy + 3);
+      p("#e8334a", zx + 4, zy + 3);
+      if (vardi && kare % 10 === 0) pirilti.push({ x: zx + Math.floor(Math.random() * 9), y: zy - 2, o: 5 });
+      if (mektuplar.length > 1) kucukYazi(String(Math.min(9, mektuplar.length)), zx + 10, zy - 4);
+      vuruslar.mektup = [zx - 4, zy - 4, 17, 14];
+    }
+
     // Kafasının üstünde istek balonu
     var istek = [];
     if (ackMi()) istek.push("balik");
     if (ilgiIstiyorMu()) istek.push("kalp");
-    if (istek.length && kediHal === "gez") {
+    if (istek.length && kediHal === "gez" && !mektuplar.length) {
       var ik = istek[Math.floor(kare / 16) % istek.length];
       var bx = gx + (w > 14 ? (kediYon < 0 ? 0 : 9) : 6), by = gy - 11 + (kare % 16 < 8 ? 0 : 1);
       balon(bx, Math.max(1, by), ik);
@@ -448,6 +549,8 @@
       }
       return;
     }
+    // Mektubu aç
+    if (mektuplar.length && (icinde(vuruslar.mektup, x, y) || icinde(vuruslar.kedi, x, y))) { mektupAc(); return; }
     // Kediyi sev
     if (icinde(vuruslar.kedi, x, y)) {
       if (kedi.sevgiGunu !== BUGUN()) { kedi.sevgiGunu = BUGUN(); kedi.sevgiSayisi = 0; }
@@ -851,6 +954,9 @@
       }
       return;
     }
+    // Mektup: kedi getirir, dokununca açılır
+    var mekM = t.match(/^mektup\s*:\s*([\s\S]+)$/i);
+    if (mekM) { mektupGeldi(mekM[1].trim(), (m.time || Date.now() / 1000) * 1000); return; }
     // Piksel yazılar
     var taze = !m.time || Date.now() / 1000 - m.time < 120;
     var kucukT = t.toLocaleLowerCase("tr-TR");
