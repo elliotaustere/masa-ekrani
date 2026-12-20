@@ -49,7 +49,8 @@
   button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
   .ekle { background: var(--accent); color: var(--bg); border-radius: 10px; padding: 0 1.6vw;
     font-size: 3.4vh; font-weight: 600; }
-  .ust-dugmeler { display: flex; gap: 1.2vw; margin-top: 1.5vh; }
+  .ust-dugmeler { display: flex; flex-wrap: wrap; gap: 1vh 1.2vw; margin-top: 1.5vh; }
+  .ust-dugmeler button { white-space: nowrap; }
   .baglanti { font-size: 2.2vh; color: var(--muted); align-self: center; }
   .ust-dugmeler button { color: var(--muted); font-size: 2.4vh; padding: 0.8vh 0.8vw;
     border: 1px solid var(--line); border-radius: 8px; }
@@ -59,6 +60,10 @@
   #kalp { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center;
     justify-content: center; pointer-events: none; z-index: 20; opacity: 0; }
   #kalp canvas { height: 55vh; width: auto; }
+  #kelebek { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center;
+    justify-content: center; pointer-events: none; z-index: 21; opacity: 0; transition: opacity 0.4s; }
+  #kelebek.gorunur { opacity: 1; }
+  #kelebek canvas { height: 75vh; width: auto; }
   #kalp.atiyor { animation: atis 2s ease-in-out forwards; }
   @keyframes atis {
     0% { opacity: 0; transform: scale(0.5); }
@@ -105,6 +110,7 @@
       <button id="gece-dugme">Gece modu</button>
       <button id="duzenle">Düzenle</button>
       <button id="kalp-dugme">❤</button>
+      <button id="kelebek-dugme">🦋</button>
       <span id="baglanti" class="baglanti">📡 …</span>
     </div>
     <div class="sahne-kutu" id="sahne-kutu"><canvas id="sahne"></canvas></div>
@@ -125,6 +131,7 @@
 </div>
 
 
+<div id="kelebek"><canvas id="kelebek-tuval" width="29" height="21"></canvas></div>
 <div id="kalp"><canvas id="kalp-tuval" width="13" height="11"></canvas></div>
 
 <div id="ayarlar" class="gizli"><div class="ayar-kutu">
@@ -386,6 +393,65 @@
   }
   $("kalp-dugme").onclick = kalpGoster;
 
+
+  // ================= PİKSEL KELEBEK =================
+  // Sol kanat (8 sütun); sağ kanat aynası. Kanat çırparken genişlik daralır.
+  var KANAT = [
+    "........",
+    "........",
+    ".oooo...",
+    "opllpo..",
+    "oplwlpo.",
+    "opllmppo",
+    ".oppppmo",
+    "..oooooo",
+    "..ompppo",
+    ".omplpo.",
+    ".oplpo..",
+    "..ooo...",
+    "........"
+  ];
+  var KEL_W = 29, KEL_H = 21, kelZaman = null;
+  var kelTuval = $("kelebek-tuval").getContext("2d");
+  var kelIsiltilar = [];
+  function kelebekCiz(kare) {
+    var k = kelTuval; k.clearRect(0, 0, KEL_W, KEL_H);
+    var parla = kare % 2 === 0;
+    var renk = { o: "#7a1f5c", p: "#ff7eb6", m: "#e0428f", l: parla ? "#ffd1e8" : "#ffb3d9", w: parla ? "#ffffff" : "#fff0f8" };
+    var cirp = [1, 0.75, 0.4, 0.75][kare % 4];
+    var ox = 14, oy = 4 + (kare % 8 < 4 ? 0 : 1); // gövde sütunu ve hafif süzülme
+    for (var y = 0; y < KANAT.length; y++) for (var x = 0; x < 8; x++) {
+      var c = KANAT[y][x]; if (!renk[c]) continue;
+      var d = Math.max(1, Math.round((8 - x) * cirp));
+      k.fillStyle = renk[c];
+      k.fillRect(ox - d, oy + y, 1, 1);
+      k.fillRect(ox + d, oy + y, 1, 1);
+    }
+    k.fillStyle = "#3b1d3a"; k.fillRect(ox, oy + 3, 1, 9);   // gövde
+    k.fillRect(ox - 1, oy + 1, 1, 1); k.fillRect(ox + 1, oy + 1, 1, 1); // antenler
+    k.fillRect(ox - 2, oy, 1, 1); k.fillRect(ox + 2, oy, 1, 1);
+    k.fillStyle = "#ff7eb6"; k.fillRect(ox - 2, oy - 1, 1, 1); k.fillRect(ox + 2, oy - 1, 1, 1);
+    // Işıltılar: etrafında parlayıp sönen yıldızcıklar
+    if (kare % 3 === 0) kelIsiltilar.push({ x: 3 + Math.floor(Math.random() * (KEL_W - 6)), y: 2 + Math.floor(Math.random() * (KEL_H - 4)), omur: 6 });
+    kelIsiltilar = kelIsiltilar.filter(function (i) { return i.omur-- > 0; });
+    kelIsiltilar.forEach(function (i) {
+      k.fillStyle = i.omur > 3 ? "#ffffff" : "#ffb3d9";
+      k.fillRect(i.x, i.y, 1, 1);
+      if (i.omur > 2) { k.fillStyle = "#ff9ccc"; k.fillRect(i.x - 1, i.y, 1, 1); k.fillRect(i.x + 1, i.y, 1, 1); k.fillRect(i.x, i.y - 1, 1, 1); k.fillRect(i.x, i.y + 1, 1, 1); }
+    });
+  }
+  function kelebekGoster() {
+    var el = $("kelebek"), kare = 0;
+    clearInterval(kelZaman); kelIsiltilar = [];
+    kelebekCiz(0); el.classList.add("gorunur");
+    kelZaman = setInterval(function () {
+      kare++; kelebekCiz(kare);
+      if (kare === 26) el.classList.remove("gorunur");   // ~3 saniye sonra kaybolmaya başla
+      if (kare > 32) clearInterval(kelZaman);
+    }, 110);
+  }
+  $("kelebek-dugme").onclick = kelebekGoster;
+
   // ================= iPHONE'DAN MESAJ (ntfy.sh) =================
   // iPhone'dan https://ntfy.sh/KANAL adresine gönderilen yazılar buraya düşer.
   // "iş:" ile başlayan yazı Yapılacaklar'a, diğerleri Notlar'a eklenir.
@@ -408,6 +474,11 @@
       if (!m.time || Date.now() / 1000 - m.time < 120) {
         if (window.Android && Android.guncelle) Android.guncelle(); else location.reload();
       }
+      return;
+    }
+    // "kelebek" ya da 🦋 gelirse kelebek uçar
+    if (/^(kelebek|🦋)$/i.test(t)) {
+      if (!m.time || Date.now() / 1000 - m.time < 120) kelebekGoster();
       return;
     }
     // "kalp" ya da ❤️ gelirse not olmaz, sadece kalp atar (eski mesajlarda atmaz)
