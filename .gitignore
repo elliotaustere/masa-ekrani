@@ -1,0 +1,4 @@
+*.jks
+*.keystore
+build/
+masa/uygulama/assets/index.html
