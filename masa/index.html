@@ -130,6 +130,7 @@
       <button id="gece-dugme">Gece modu</button>
       <button id="duzenle">Düzenle</button>
       <span id="baglanti" class="baglanti">📡 …</span>
+      <span id="istek-sayac" class="baglanti"></span>
     </div>
     <div class="sahne-kutu" id="sahne-kutu"><canvas id="sahne"></canvas></div>
   </section>
@@ -930,6 +931,35 @@
     }, 100);
   }
 
+
+  // ================= CLAUDE İSTEKLERİ (c: ...) =================
+  // Gün boyu biriken istekler her gece 23:55'te "<kanal>-claude" kutusuna tek mesaj olarak gönderilir.
+  // Claude 00:00'da bu kutuyu okuyup ekranı günceller.
+  var claudeIstekleri = [];
+  try { claudeIstekleri = JSON.parse(localStorage.getItem("claude_istekleri")) || []; } catch (e) {}
+  function claudeKaydet() {
+    localStorage.setItem("claude_istekleri", JSON.stringify(claudeIstekleri));
+    var el = $("istek-sayac");
+    if (el) el.textContent = claudeIstekleri.length ? "📝 " + claudeIstekleri.length : "";
+  }
+  var sonIletim = localStorage.getItem("claude_son_iletim") || "";
+  function claudeyeIlet() {
+    var d = new Date(), gun = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+    if (!NTFY_KANAL || !claudeIstekleri.length) return;
+    if (d.getHours() !== 23 || d.getMinutes() < 55 || sonIletim === gun) return;
+    var gonderilen = claudeIstekleri.slice();
+    var x = new XMLHttpRequest();
+    x.open("POST", "https://ntfy.sh/" + NTFY_KANAL + "-claude");
+    x.onload = function () {
+      if (x.status >= 200 && x.status < 300) {
+        claudeIstekleri = claudeIstekleri.slice(gonderilen.length); claudeKaydet();
+        sonIletim = gun; localStorage.setItem("claude_son_iletim", gun);
+      }
+    };
+    x.send(JSON.stringify(gonderilen));
+  }
+  setInterval(claudeyeIlet, 30 * 1000);
+
   // ================= iPHONE'DAN MESAJ (ntfy.sh) =================
   // iPhone'dan https://ntfy.sh/KANAL adresine gönderilen yazılar buraya düşer.
   // "iş:" ile başlayan yazı Yapılacaklar'a, diğerleri Notlar'a eklenir.
@@ -954,6 +984,9 @@
       }
       return;
     }
+    // "c: ..." Claude'a geliştirme isteği: ekranda görünmez, biriktirilir, gece Claude'a iletilir
+    var cM = t.match(/^c\s*:\s*([\s\S]+)$/i);
+    if (cM) { claudeIstekleri.push({ metin: cM[1].trim(), zaman: (m.time || Date.now() / 1000) * 1000 }); claudeKaydet(); return; }
     // Mektup: kedi getirir, dokununca açılır
     var mekM = t.match(/^mektup\s*:\s*([\s\S]+)$/i);
     if (mekM) { mektupGeldi(mekM[1].trim(), (m.time || Date.now() / 1000) * 1000); return; }
@@ -1103,7 +1136,7 @@
   // Uygulamanın içindeyken Tam ekran düğmesine gerek yok
   if (window.Android) $("tam-ekran").classList.add("gizli");
   islerCiz(); notlarCiz(); saatGuncelle();
-  ntfyBaslat();
+  ntfyBaslat(); claudeKaydet();
   havaGetir(); setInterval(havaGetir, 30 * 60 * 1000);
   window.addEventListener("resize", ayarUygula); ayarUygula();
   sahneCiz(); setInterval(sahneCiz, 125);
