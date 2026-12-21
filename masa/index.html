@@ -322,8 +322,8 @@
     "kalp · kelebek  → animasyon\n" +
     "luck · günaydın · iyi geceler  → piksel yazı\n" +
     "yaz: ...  → istediğin piksel yazı\n" +
-    "c: ...  → Claude'a gece isteği\n" +
-    "geri al  → son gece değişikliğini geri al\n" +
+    "c: ...  → Claude'a istek (20:00'de eklenir)\n" +
+    "geri al  → son güncellemeyi geri al\n" +
     "kaldır: ...  → beğenmediğin bir şeyi kaldır\n" +
     "güncelle  → ekranı yenile\n" +
     "istekler → bekleyen c: notları\n" +
@@ -946,8 +946,8 @@
 
 
   // ================= CLAUDE İSTEKLERİ (c: ...) =================
-  // Gün boyu biriken istekler her gece 23:55'te "<kanal>-claude" kutusuna tek mesaj olarak gönderilir.
-  // Claude 00:00'da bu kutuyu okuyup ekranı günceller.
+  // Gün boyu biriken istekler her akşam 19:50de "<kanal>-claude" kutusuna tek mesaj olarak gönderilir.
+  // Claude 20:00'de bu kutuyu okuyup ekranı günceller.
   var claudeIstekleri = [];
   try { claudeIstekleri = JSON.parse(localStorage.getItem("claude_istekleri")) || []; } catch (e) {}
   function claudeKaydet() {
@@ -979,7 +979,7 @@
     // Saat her zaman İstanbul saatine göre hesaplanır (telefonun saat dilimi farklı olsa da)
     var d = new Date(Date.now() + 3 * 3600 * 1000), gun = d.getUTCFullYear() + "-" + (d.getUTCMonth() + 1) + "-" + d.getUTCDate();
     if (!NTFY_KANAL || !claudeIstekleri.length) return;
-    if (d.getUTCHours() !== 23 || d.getUTCMinutes() < 50 || sonIletim === gun) return;
+    if (d.getUTCHours() !== 19 || d.getUTCMinutes() < 50 || sonIletim === gun) return;
     var gonderilen = claudeIstekleri.slice();
     claudeyeGonder(gonderilen, function () {
       claudeIstekleri = claudeIstekleri.slice(gonderilen.length); claudeKaydet();
