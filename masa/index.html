@@ -954,21 +954,30 @@
     var el = $("istek-sayac");
     if (el) el.textContent = claudeIstekleri.length ? "📝 " + claudeIstekleri.length : "";
   }
-  var sonIletim = localStorage.getItem("claude_son_iletim") || "";
-  function claudeyeIlet() {
-    var d = new Date(), gun = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
-    if (!NTFY_KANAL || !claudeIstekleri.length) return;
-    if (d.getHours() !== 23 || d.getMinutes() < 55 || sonIletim === gun) return;
-    var gonderilen = claudeIstekleri.slice();
+  function claudeyeGonder(liste, bitince) {
+    if (!NTFY_KANAL) return;
     var x = new XMLHttpRequest();
     x.open("POST", "https://ntfy.sh/" + NTFY_KANAL + "-claude");
-    x.onload = function () {
-      if (x.status >= 200 && x.status < 300) {
-        claudeIstekleri = claudeIstekleri.slice(gonderilen.length); claudeKaydet();
-        sonIletim = gun; localStorage.setItem("claude_son_iletim", gun);
-      }
-    };
-    x.send(JSON.stringify(gonderilen));
+    x.onload = function () { if (bitince && x.status >= 200 && x.status < 300) bitince(); };
+    x.send(JSON.stringify(liste));
+  }
+  // Yeni istek: hem saklanır hem de hemen Claude'un kutusuna gönderilir (cihaz gece kapalı olsa bile kaybolmasın)
+  function claudeEkle(metin, zaman) {
+    var istek = { metin: metin, zaman: zaman };
+    claudeIstekleri.push(istek); claudeKaydet();
+    if (Date.now() - zaman < 12 * 3600 * 1000) claudeyeGonder([istek]);
+  }
+  var sonIletim = localStorage.getItem("claude_son_iletim") || "";
+  function claudeyeIlet() {
+    // Saat her zaman İstanbul saatine göre hesaplanır (telefonun saat dilimi farklı olsa da)
+    var d = new Date(Date.now() + 3 * 3600 * 1000), gun = d.getUTCFullYear() + "-" + (d.getUTCMonth() + 1) + "-" + d.getUTCDate();
+    if (!NTFY_KANAL || !claudeIstekleri.length) return;
+    if (d.getUTCHours() !== 23 || d.getUTCMinutes() < 50 || sonIletim === gun) return;
+    var gonderilen = claudeIstekleri.slice();
+    claudeyeGonder(gonderilen, function () {
+      claudeIstekleri = claudeIstekleri.slice(gonderilen.length); claudeKaydet();
+      sonIletim = gun; localStorage.setItem("claude_son_iletim", gun);
+    });
   }
   setInterval(claudeyeIlet, 30 * 1000);
 
@@ -1003,19 +1012,19 @@
     }
     // "geri al" ve "kaldır: ...": gece Claude'a iletilir, ekranda kısa bir onay yazısı çıkar
     if (/^geri\s*al$/i.test(t)) {
-      claudeIstekleri.push({ metin: "GERİ AL", zaman: (m.time || Date.now() / 1000) * 1000 }); claudeKaydet();
+      claudeEkle("GERİ AL", (m.time || Date.now() / 1000) * 1000);
       if (!m.time || Date.now() / 1000 - m.time < 120) pikselYazi("GECE GERİ ALINACAK", "pembe");
       return;
     }
     var kalM = t.match(/^kaldır\s*:\s*([\s\S]+)$/i);
     if (kalM) {
-      claudeIstekleri.push({ metin: "KALDIR: " + kalM[1].trim(), zaman: (m.time || Date.now() / 1000) * 1000 }); claudeKaydet();
+      claudeEkle("KALDIR: " + kalM[1].trim(), (m.time || Date.now() / 1000) * 1000);
       if (!m.time || Date.now() / 1000 - m.time < 120) pikselYazi("GECE KALDIRILACAK", "pembe");
       return;
     }
     // "c: ..." Claude'a geliştirme isteği: ekranda görünmez, biriktirilir, gece Claude'a iletilir
     var cM = t.match(/^c\s*:\s*([\s\S]+)$/i);
-    if (cM) { claudeIstekleri.push({ metin: cM[1].trim(), zaman: (m.time || Date.now() / 1000) * 1000 }); claudeKaydet(); return; }
+    if (cM) { claudeEkle(cM[1].trim(), (m.time || Date.now() / 1000) * 1000); return; }
     // Mektup: kedi getirir, dokununca açılır
     var mekM = t.match(/^mektup\s*:\s*([\s\S]+)$/i);
     if (mekM) { mektupGeldi(mekM[1].trim(), (m.time || Date.now() / 1000) * 1000); return; }
