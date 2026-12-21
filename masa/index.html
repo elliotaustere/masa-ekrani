@@ -979,6 +979,8 @@
       sonIletim = gun; localStorage.setItem("claude_son_iletim", gun);
     });
   }
+  // Açılışta bekleyen tüm c: isteklerini hemen gönder (kaybolmasınlar).
+  setTimeout(function () { if (claudeIstekleri.length) claudeyeGonder(claudeIstekleri.slice()); }, 5000);
   setInterval(claudeyeIlet, 30 * 1000);
 
   // ================= iPHONE'DAN MESAJ (ntfy.sh) =================
