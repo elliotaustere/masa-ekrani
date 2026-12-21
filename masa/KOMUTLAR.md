@@ -12,6 +12,8 @@
 | `iyi geceler` | Piksel "İYİ GECELER!" |
 | `yaz: Seni seviyorum` | İstediğin yazı piksel olarak (en fazla 36 harf) |
 | `c: kediye şapka tak` | Claude'a istek; gece 00:00'da ekrana eklenir |
+| `geri al` | Son gece yapılan değişiklik o gece 00:00'da geri alınır |
+| `kaldır: kelebek` | Beğenmediğin bir şey o gece 00:00'da kaldırılır |
 | `güncelle` | Ekran en yeni sürümü hemen yükler |
 | `yardım` | Bu liste kedinin getirdiği mektupla ekranda açılır |
 

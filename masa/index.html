@@ -323,6 +323,8 @@
     "luck · günaydın · iyi geceler  → piksel yazı\n" +
     "yaz: ...  → istediğin piksel yazı\n" +
     "c: ...  → Claude'a gece isteği\n" +
+    "geri al  → son gece değişikliğini geri al\n" +
+    "kaldır: ...  → beğenmediğin bir şeyi kaldır\n" +
     "güncelle  → ekranı yenile\n" +
     "yardım  → bu liste";
   var mektuplar = [];
@@ -997,6 +999,18 @@
     // "yardım": komut listesini kedi mektupla getirir
     if (/^(yardım|yardim|komutlar)$/i.test(t)) {
       if (!m.time || Date.now() / 1000 - m.time < 600) mektupGeldi(YARDIM, Date.now());
+      return;
+    }
+    // "geri al" ve "kaldır: ...": gece Claude'a iletilir, ekranda kısa bir onay yazısı çıkar
+    if (/^geri\s*al$/i.test(t)) {
+      claudeIstekleri.push({ metin: "GERİ AL", zaman: (m.time || Date.now() / 1000) * 1000 }); claudeKaydet();
+      if (!m.time || Date.now() / 1000 - m.time < 120) pikselYazi("GECE GERİ ALINACAK", "pembe");
+      return;
+    }
+    var kalM = t.match(/^kaldır\s*:\s*([\s\S]+)$/i);
+    if (kalM) {
+      claudeIstekleri.push({ metin: "KALDIR: " + kalM[1].trim(), zaman: (m.time || Date.now() / 1000) * 1000 }); claudeKaydet();
+      if (!m.time || Date.now() / 1000 - m.time < 120) pikselYazi("GECE KALDIRILACAK", "pembe");
       return;
     }
     // "c: ..." Claude'a geliştirme isteği: ekranda görünmez, biriktirilir, gece Claude'a iletilir
