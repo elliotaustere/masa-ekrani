@@ -5,12 +5,12 @@
 | `iş: Süt al` | Yapılacaklar listesine eklenir |
 | `Annemi ara` (başında bir şey yok) | Notlar'a 📱 ile eklenir |
 | `mektup: ...` | Kedi zarfı getirir, dokununca mektup açılır |
-| `kalp` | Ekranda atan piksel kalp |
-| `kelebek` | Kanat çırpan pembe kelebek |
+| `kalp` | Ekranda atan piksel kalp (dokunana kadar kalır) |
+| `kelebek` | Kanat çırpan pembe kelebek (dokunana kadar kalır) |
 | `luck` | Piksel "GOOD LUCK!" |
 | `günaydın` | Piksel "GÜNAYDIN!" |
 | `iyi geceler` | Piksel "İYİ GECELER!" |
-| `yaz: Seni seviyorum` | İstediğin yazı piksel olarak (en fazla 36 harf) |
+| `yaz: Seni seviyorum` | İstediğin yazı piksel olarak (en fazla 36 harf, dokunana kadar kalır) |
 | `c: kediye şapka tak` | Claude'a istek; akşam 20:00'de ekrana eklenir |
 | `geri al` | Son gece yapılan değişiklik akşam 20:00'de geri alınır |
 | `kaldır: kelebek` | Beğenmediğin bir şey akşam 20:00'de kaldırılır |
@@ -19,3 +19,9 @@
 | `yardım` | Bu liste kedinin getirdiği mektupla ekranda açılır |
 
 Büyük/küçük harf fark etmez.
+
+## Ekranda kendiliğinden olanlar
+
+- Geceleri bazı kayan yıldızlar yere düşer. Sabah üstüne dokununca patlarlar.
+- Ay, gerçek takvime göre doğru evrede görünür.
+- Kedi bir yere giderken yürür, ışınlanmaz.

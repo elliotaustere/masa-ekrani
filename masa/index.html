@@ -84,7 +84,12 @@
   #yazi.gorunur { opacity: 1; }
   #yazi canvas { width: auto; }
   #kelebek canvas { height: 75vh; width: auto; }
-  #kalp.atiyor { animation: atis 2s ease-in-out forwards; }
+  #kalp.atiyor { opacity: 1; pointer-events: auto; animation: atisSurekli 1.6s ease-in-out infinite; }
+  #kelebek.gorunur, #yazi.gorunur { pointer-events: auto; }
+  @keyframes atisSurekli {
+    0% { transform: scale(1); } 15% { transform: scale(1.22); } 30% { transform: scale(1); }
+    45% { transform: scale(1.22); } 60% { transform: scale(1); } 100% { transform: scale(1); }
+  }
   @keyframes atis {
     0% { opacity: 0; transform: scale(0.5); }
     10% { opacity: 1; transform: scale(1); }
@@ -228,6 +233,24 @@
   function rastgele(n) { var v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); }
   function p(renk, x, y, w, h) { sx.fillStyle = renk; sx.fillRect(Math.round(x), Math.round(y), w || 1, h || 1); }
 
+  // Ayın evresi (0 = yeni ay, 0.5 = dolunay), bilinen bir yeni aydan hesaplanır
+  function ayEvresi() {
+    var gun = (Date.now() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000;
+    var e = (gun / 29.530588853) % 1; return e < 0 ? e + 1 : e;
+  }
+  function ayCiz(x0, y0) {
+    var ev = ayEvresi(), R = 4;
+    for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) {
+      var nx = (x + 0.5 - R) / R, ny = (y + 0.5 - R) / R;
+      if (nx * nx + ny * ny > 1) continue;
+      var yg = Math.sqrt(1 - ny * ny), aydinlik;
+      if (ev < 0.5) aydinlik = nx > yg * Math.cos(2 * Math.PI * ev);       // büyüyen ay: sağ taraf
+      else aydinlik = nx < yg * Math.cos(2 * Math.PI * (ev - 0.5));       // küçülen ay: sol taraf
+      p(aydinlik ? "#f4f1d0" : "#262b4e", x0 + x, y0 + y);
+    }
+    if (ev > 0.4 && ev < 0.6) { p("#d8d3a8", x0 + 2, y0 + 3); p("#d8d3a8", x0 + 5, y0 + 5); }  // dolunayda krater
+  }
+
   // Günün saatine göre renkler
   function evre(h) {
     if (h < 5.5 || h >= 20.5) return { ad: "gece", ust: "#0b1030", alt: "#1d2452", dag1: "#1a1f3d", dag2: "#121630", cim: "#1f3a2c", toprak: "#2a2320" };
@@ -297,17 +320,51 @@
 
 
   // ================= YILDIZ KAYMASI (gece, ~10 dakikada bir) =================
+  // Bazı kayan yıldızlar yere düşer ve sen dokunup patlatana kadar orada parlar.
+  var dusenYildizlar = [];
+  try { dusenYildizlar = JSON.parse(localStorage.getItem("dusen_yildizlar")) || []; } catch (e) {}
+  function yildizKaydet() { localStorage.setItem("dusen_yildizlar", JSON.stringify(dusenYildizlar)); }
+  var patlamalar = [];
+  function dusenYildizCiz(zemin) {
+    vuruslar.yildizlar = [];
+    dusenYildizlar.forEach(function (fx, i) {
+      var x = Math.round(fx * W), y = zemin - 5, par = (kare + i * 3) % 12 < 6;
+      p(par ? "#fff3b0" : "#ffd75e", x + 2, y); p("#ffd75e", x, y + 2, 5, 1); p("#ffd75e", x + 1, y + 1, 3, 3);
+      p("#ffd75e", x + 1, y + 4); p("#ffd75e", x + 3, y + 4); p("#fff3b0", x + 2, y + 2);
+      if (par) { p("#fff8d6", x + 2, y - 2); p("#fff8d6", x - 2, y + 2); p("#fff8d6", x + 6, y + 2); }
+      vuruslar.yildizlar.push([x - 4, y - 5, 13, 12, i]);
+    });
+    patlamalar = patlamalar.filter(function (k) { return k.o-- > 0; });
+    patlamalar.forEach(function (k) { k.x += k.vx; k.y += k.vy; k.vy += 0.15; p(k.r, k.x, k.y); });
+  }
+  function yildizPatlat(i) {
+    var x = dusenYildizlar[i] * W, y = H - 12;
+    var renk = ["#ffd75e", "#fff3b0", "#ff8fa3", "#8ad8ff", "#b28dff", "#ffffff"];
+    for (var j = 0; j < 28; j++) {
+      var a = Math.random() * Math.PI * 2, h = 0.6 + Math.random() * 1.6;
+      patlamalar.push({ x: x + 2, y: y + 2, vx: Math.cos(a) * h, vy: Math.sin(a) * h - 1, r: renk[j % renk.length], o: 10 + Math.floor(Math.random() * 8) });
+    }
+    dusenYildizlar.splice(i, 1); yildizKaydet();
+  }
   var kayma = null, sonrakiKayma = Date.now() + 20 * 1000;
   function yildizKaymasi(e, kapali, zemin) {
     var gece = e.ad === "gece" || e.ad === "aksam";
     if (!kayma && gece && !kapali && Date.now() >= sonrakiKayma) {
-      kayma = { bas: kare, x: Math.floor(W * (0.3 + Math.random() * 0.45)), y: 1 + Math.floor(Math.random() * zemin * 0.25), yon: Math.random() < 0.5 ? -1 : 1 };
+      kayma = { bas: kare, x: Math.floor(W * (0.3 + Math.random() * 0.45)), y: 1 + Math.floor(Math.random() * zemin * 0.25), yon: Math.random() < 0.5 ? -1 : 1,
+                dus: Math.random() < 0.4 };                    // bazen yere düşer
+      if (kayma.dus) kayma.x = Math.floor(W * (0.15 + Math.random() * 0.7));
       sonrakiKayma = Date.now() + (8 + Math.random() * 4) * 60 * 1000; // 8-12 dakika sonra tekrar
     }
     if (!kayma) return;
     var t = kare - kayma.bas;
-    if (t > 16) { kayma = null; return; }
-    var hx = kayma.x - kayma.yon * t * 2, hy = kayma.y + t;
+    var hx = kayma.x - kayma.yon * t * (kayma.dus ? 1 : 2), hy = kayma.y + t * (kayma.dus ? 1.5 : 1);
+    if (kayma.dus && (hy >= zemin - 3 || hx < 3 || hx > W - 6)) {      // yere indi
+      var fx = Math.max(3, Math.min(W - 6, hx)) / W;
+      if (dusenYildizlar.length < 6) { dusenYildizlar.push(fx); yildizKaydet(); }
+      for (var pj = 0; pj < 6; pj++) pirilti.push({ x: fx * W - 2 + Math.random() * 6, y: zemin - 6 + Math.random() * 4, o: 5 });
+      kayma = null; return;
+    }
+    if (!kayma.dus && t > 16) { kayma = null; return; }
     var izRenk = ["#ffffff", "#e6ecff", "#b7c0ff", "#8a8ff0", "#5a5fb0"];
     for (var i = izRenk.length - 1; i >= 0; i--) p(izRenk[i], hx + kayma.yon * i * 2, hy - i, 2, 1);
     p("#ffffff", hx, hy - 1); p("#ffffff", hx, hy + 1);
@@ -420,7 +477,7 @@
     return k;
   })();
   function kediKaydet() { localStorage.setItem("kedi", JSON.stringify(kedi)); }
-  var kediX = 20, kediYon = 1, kediHal = "gez", kediHalBitis = 0, kalpler = [], pirilti = [];
+  var kediX = parseFloat(localStorage.getItem("kedi_x")) || 20, kediYon = 1, kediHal = "gez", kediHalBitis = 0, kalpler = [], pirilti = [];
   function ackMi() { return kedi.yemekGunu !== BUGUN(); }
   function sevgiSayisi() { return kedi.sevgiGunu === BUGUN() ? (kedi.sevgiSayisi || 0) : 0; }
   function ilgiIstiyorMu() { return sevgiSayisi() < 3 && Date.now() - kedi.sonSevgi > 2.5 * 3600 * 1000; }
@@ -441,9 +498,9 @@
     if (ikon === "balik") { p("#4fa3d9", x + 2, y + 3, 4, 2); p("#4fa3d9", x + 6, y + 2); p("#4fa3d9", x + 6, y + 5); p("#4fa3d9", x + 7, y + 3, 1, 2); p("#1b1e26", x + 3, y + 3); }
   }
 
-  var vuruslar = { kap: null, kakalar: [], kedi: null, mektup: null };
+  var vuruslar = { kap: null, kakalar: [], kedi: null, mektup: null, yildizlar: [] };
   function sanalKedi(e, hv, zemin, ag, ev) {
-    if (!ayar.kedi) { vuruslar = { kap: null, kakalar: [], kedi: null }; return; }
+    if (!ayar.kedi) { vuruslar.kap = null; vuruslar.kakalar = []; vuruslar.kedi = null; vuruslar.mektup = null; return; }
     var simdi = Date.now();
     // 4 saatte bir kaka (en fazla 4)
     while (simdi - kedi.sonKaka > 4 * 3600 * 1000) {
@@ -484,13 +541,19 @@
       kediX += kediYon * 1.5;
       if (Math.abs(kediX - hedef) < 2) { kediX = hedef; kediYon = 1; kediHal = "yiyor"; kediHalBitis = simdi + 7000; }
     }
-    if (uyku && kediHal === "gez") {
-      gx = ev - 16; gy = zemin - 6; w = 14; h = 6;
+    var uykuYeri = ev - 18;
+    if (uyku && kediHal === "gez" && Math.abs(kediX - uykuYeri) > 1) {   // uyumadan önce yürüyerek evinin önüne gider
+      kediYon = uykuYeri > kediX ? 1 : -1; kediX += kediYon * 0.6;
+      if (Math.abs(kediX - uykuYeri) <= 1) kediX = uykuYeri;
+    }
+    if (kare % 40 === 0) localStorage.setItem("kedi_x", String(Math.round(kediX)));
+    if (uyku && kediHal === "gez" && kediX === uykuYeri) {
+      gx = Math.round(kediX) + 2; gy = zemin - 6; w = 14; h = 6;
       sprite(KEDI_UYUR, gx, gy, false);
       var z = Math.floor(kare / 8) % 3;
       p("#ffffff", gx + 11 + z, gy - 3 - z * 2, 2, 1); p("#ffffff", gx + 12 + z, gy - 2 - z * 2); p("#ffffff", gx + 11 + z, gy - 1 - z * 2, 2, 1);
     } else {
-      if (kediHal === "gez") {
+      if (kediHal === "gez" && !uyku) {
         kediX += kediYon * 0.5;
         if (kediX > sagSinir) kediYon = -1; if (kediX < solSinir) kediYon = 1;
       }
@@ -546,6 +609,10 @@
     var rc = sahne.getBoundingClientRect();
     var t = ev.touches ? ev.touches[0] : ev;
     var x = (t.clientX - rc.left) * W / rc.width, y = (t.clientY - rc.top) * H / rc.height;
+    // Düşen yıldızı patlat
+    for (var yi = 0; yi < vuruslar.yildizlar.length; yi++) {
+      if (icinde(vuruslar.yildizlar[yi], x, y)) { yildizPatlat(vuruslar.yildizlar[yi][4]); return; }
+    }
     // Kaka temizle
     for (var i = 0; i < vuruslar.kakalar.length; i++) {
       var v = vuruslar.kakalar[i];
@@ -614,8 +681,7 @@
     } else {
       var ayT = ((h + 24 - 19) % 24) / 11;
       var ax = Math.round(4 + Math.min(1, ayT) * (W - 12)), ay = Math.round(zemin - 8 - Math.sin(Math.PI * Math.min(1, ayT)) * (zemin - 14));
-      sx.fillStyle = "#f4f1d0"; sx.fillRect(ax + 1, ay, 4, 6); sx.fillRect(ax, ay + 1, 6, 4);
-      sx.fillStyle = e.ust; sx.fillRect(ax + 3, ay, 3, 4); p(e.ust, ax + 5, ay + 4);
+      ayCiz(ax - 1, ay - 1);
     }
 
     // Bulutlar: hava durumuna göre sayısı ve rengi değişir
@@ -658,6 +724,7 @@
     p(isik, ev + 8, zemin - 7, 4, 3);
     if (isik === "#ffd75e") p("#fff3b0", ev + 8, zemin - 7);
 
+    dusenYildizCiz(zemin);
     sanalKedi(e, hv, zemin, ag, ev);
 
     // Yağmur, kar, sis ve şimşek
@@ -791,6 +858,7 @@
     el.classList.remove("atiyor");
     void el.offsetWidth; // animasyonu baştan başlat
     el.classList.add("atiyor");
+    el.onclick = function () { el.classList.remove("atiyor"); el.onclick = null; };   // dokununca kaybolur
   }
 
 
@@ -845,10 +913,12 @@
     clearInterval(kelZaman); kelIsiltilar = [];
     kelebekCiz(0); el.classList.add("gorunur");
     kelZaman = setInterval(function () {
-      kare++; kelebekCiz(kare);
-      if (kare === 26) el.classList.remove("gorunur");   // ~3 saniye sonra kaybolmaya başla
-      if (kare > 32) clearInterval(kelZaman);
+      kare++; kelebekCiz(kare);                          // dokunana kadar uçar
     }, 110);
+    el.onclick = function () {
+      el.classList.remove("gorunur"); el.onclick = null;
+      setTimeout(function () { clearInterval(kelZaman); }, 500);
+    };
   }
 
 
@@ -936,12 +1006,11 @@
     }
     var el = $("yazi"); clearInterval(yaziZaman);
     el.classList.add("gorunur"); ciz();
-    var bitis = Math.round(toplamHarf * 1.5) + 40;           // tüm harfler + ~4 saniye
-    yaziZaman = setInterval(function () {
-      kare++; ciz();
-      if (kare === bitis) el.classList.remove("gorunur");
-      if (kare > bitis + 6) clearInterval(yaziZaman);
-    }, 100);
+    yaziZaman = setInterval(function () { kare++; ciz(); }, 100);   // dokunana kadar ekranda kalır
+    el.onclick = function () {
+      el.classList.remove("gorunur"); el.onclick = null;
+      setTimeout(function () { clearInterval(yaziZaman); }, 500);
+    };
   }
 
 
