@@ -25,3 +25,4 @@ Büyük/küçük harf fark etmez.
 - Geceleri bazı kayan yıldızlar yere düşer. Sabah üstüne dokununca patlarlar.
 - Ay, gerçek takvime göre doğru evrede görünür.
 - Kedi bir yere giderken yürür, ışınlanmaz.
+- Mama kabının yanında su kabı var; kedi yemekten sonra gidip su içer.

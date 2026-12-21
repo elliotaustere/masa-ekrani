@@ -516,6 +516,12 @@
     if (!ackMi()) { p("#a0522d", kx0 + 1, ky0 - 1, 5, 1); p("#c97b4a", kx0 + 2, ky0 - 1); p("#c97b4a", kx0 + 4, ky0 - 1); }
     vuruslar.kap = [kx0 - 3, ky0 - 5, 13, 11];
 
+    // Su kabı (mama kabının sağında), su hafifçe parıldar
+    var sx0 = kx0 + 10, sy0 = zemin - 3;
+    p("#8a94a6", sx0, sy0, 7, 1); p("#c7cfdb", sx0, sy0 + 1, 7, 2); p("#8a94a6", sx0 + 1, sy0 + 3, 5, 0);
+    p("#5ab4f0", sx0 + 1, sy0, 5, 1);
+    p("#d8f1ff", sx0 + 1 + Math.floor(kare / 6) % 5, sy0);
+
     // Kakalar
     vuruslar.kakalar = [];
     kedi.kakalar.forEach(function (fx, i) {
@@ -527,7 +533,7 @@
 
     // Kedinin hali
     var uyku = e.ad === "gece" || hv === "yagmur" || hv === "firtina" || hv === "kar";
-    if (kediHal !== "gez" && kediHal !== "mektup" && simdi > kediHalBitis) kediHal = "gez";
+    if (kediHal !== "gez" && kediHal !== "mektup" && kediHal !== "yiyor" && simdi > kediHalBitis) kediHal = "gez";
     if (mektuplar.length && kediHal === "gez") kediHal = "mektup";            // mektup varsa uyanıp getirir
     if (!mektuplar.length && kediHal === "mektup") kediHal = "gez";
     var gx, gy, w, h, mektupHedef = Math.round(W * 0.42);
@@ -540,6 +546,12 @@
       kediYon = hedef > kediX ? 1 : -1;
       kediX += kediYon * 1.5;
       if (Math.abs(kediX - hedef) < 2) { kediX = hedef; kediYon = 1; kediHal = "yiyor"; kediHalBitis = simdi + 7000; }
+    }
+    if (kediHal === "yiyor" && simdi > kediHalBitis) { kediHal = "suya"; kediHalBitis = simdi + 20000; }   // yedikten sonra su içer
+    if (kediHal === "suya") {
+      var sHedef = sx0 - 12;
+      kediYon = sHedef > kediX ? 1 : -1; kediX += kediYon * 0.6;
+      if (Math.abs(kediX - sHedef) < 1) { kediX = sHedef; kediYon = 1; kediHal = "iciyor"; kediHalBitis = simdi + 5000; }
     }
     var uykuYeri = ev - 18;
     if (uyku && kediHal === "gez" && Math.abs(kediX - uykuYeri) > 1) {   // uyumadan önce yürüyerek evinin önüne gider
@@ -558,7 +570,7 @@
         if (kediX > sagSinir) kediYon = -1; if (kediX < solSinir) kediYon = 1;
       }
       gx = Math.round(kediX); w = 18; h = 11; gy = zemin - h;
-      var duruyor = kediHal === "yiyor" || kediHal === "seviliyor" || (kediHal === "mektup" && kediX === mektupHedef);
+      var duruyor = kediHal === "yiyor" || kediHal === "iciyor" || kediHal === "seviliyor" || (kediHal === "mektup" && kediX === mektupHedef);
       var bacak = KEDI_BACAK[duruyor ? 0 : Math.floor(kare / 2) % 2];
       var govde = KEDI_GOVDE.slice();
       if (kediHal === "seviliyor") govde[3] = govde[3].replace(/e/g, "k");           // mutlu, gözler kapalı
@@ -566,6 +578,7 @@
       var ayna = kediYon < 0;
       sprite(govde.concat(bacak), gx, gy, ayna);
       if (kediHal === "yiyor" && kare % 6 === 0) pirilti.push({ x: gx + 17, y: gy + 7, o: 4 });
+      if (kediHal === "iciyor" && kare % 4 === 0) p("#9fdcff", gx + 18, gy + 9);            // dili suya değiyor
     }
     vuruslar.kedi = [gx - 3, gy - 4, w + 6, h + 7];
 
