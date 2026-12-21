@@ -15,6 +15,7 @@
 | `geri al` | Son gece yapılan değişiklik o gece 00:00'da geri alınır |
 | `kaldır: kelebek` | Beğenmediğin bir şey o gece 00:00'da kaldırılır |
 | `güncelle` | Ekran en yeni sürümü hemen yükler |
+| `istekler` | Bekleyen c: notlarını kedi mektupla getirir (ekrandaki 📝 sayısına dokunmak da aynısını yapar) |
 | `yardım` | Bu liste kedinin getirdiği mektupla ekranda açılır |
 
 Büyük/küçük harf fark etmez.

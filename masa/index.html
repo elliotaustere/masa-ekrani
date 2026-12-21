@@ -326,6 +326,7 @@
     "geri al  → son gece değişikliğini geri al\n" +
     "kaldır: ...  → beğenmediğin bir şeyi kaldır\n" +
     "güncelle  → ekranı yenile\n" +
+    "istekler → bekleyen c: notları\n" +
     "yardım  → bu liste";
   var mektuplar = [];
   try { mektuplar = JSON.parse(localStorage.getItem("mektuplar")) || []; } catch (e) {}
@@ -954,6 +955,12 @@
     var el = $("istek-sayac");
     if (el) el.textContent = claudeIstekleri.length ? "📝 " + claudeIstekleri.length : "";
   }
+  // Bekleyen istekleri mektup olarak göster (📝 sayısına dokununca da açılır)
+  function isteklerGoster() {
+    var yazi = claudeIstekleri.length ? "Bekleyen isteklerin:\n\n" : "Bekleyen isteğin yok.";
+    for (var i = 0; i < claudeIstekleri.length; i++) yazi += (i + 1) + ". " + claudeIstekleri[i].metin + "\n";
+    mektupGeldi(yazi, Date.now());
+  }
   function claudeyeGonder(liste, bitince) {
     if (!NTFY_KANAL) return;
     var x = new XMLHttpRequest();
@@ -982,6 +989,7 @@
   // Açılışta bekleyen tüm c: isteklerini hemen gönder (kaybolmasınlar).
   setTimeout(function () { if (claudeIstekleri.length) claudeyeGonder(claudeIstekleri.slice()); }, 5000);
   setInterval(claudeyeIlet, 30 * 1000);
+  (function () { var el = $("istek-sayac"); if (el) { el.style.cursor = "pointer"; el.style.padding = "1vh 2vh"; el.onclick = isteklerGoster; } })();
 
   // ================= iPHONE'DAN MESAJ (ntfy.sh) =================
   // iPhone'dan https://ntfy.sh/KANAL adresine gönderilen yazılar buraya düşer.
@@ -1005,6 +1013,11 @@
       if (!m.time || Date.now() / 1000 - m.time < 120) {
         if (window.Android && Android.guncelle) Android.guncelle(); else location.reload();
       }
+      return;
+    }
+    // "istekler": bekleyen c: isteklerini kedi mektupla getirir
+    if (/^(istekler|isteklerim|c listesi)$/i.test(t)) {
+      if (!m.time || Date.now() / 1000 - m.time < 600) isteklerGoster();
       return;
     }
     // "yardım": komut listesini kedi mektupla getirir
