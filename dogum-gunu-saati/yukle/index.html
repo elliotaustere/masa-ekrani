@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kedili Saat: Yükle</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.1.0/dist/web/install-button.js?module"></script>
+<style>
+  body { margin: 0; background: #111318; color: #e9e6df; font: 18px/1.6 system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 40px 20px; }
+  h1 { color: #f2b544; font-size: 34px; margin: 0 0 8px; }
+  ol { padding-left: 22px; } li { margin: 8px 0; }
+  .kutu { background: #1b1e26; border: 3px solid #2a2e39; padding: 20px; margin: 24px 0; text-align: center; }
+  esp-web-install-button button { background: #f2b544; color: #111318; border: 0; font-size: 20px; font-weight: 700; padding: 14px 28px; cursor: pointer; }
+  .not { color: #8b8f9a; font-size: 15px; }
+</style>
+</head>
+<body><main>
+<h1>🐱 Kedili Saat</h1>
+<p>Bu sayfa programı ekrana USB kablosuyla bir kez yükler. Sonraki güncellemeler iPhone'dan <b>güncelle</b> yazınca internetten kendiliğinden gelir.</p>
+<ol>
+  <li>Bu sayfayı bilgisayarda <b>Chrome</b> ya da <b>Edge</b> ile aç.</li>
+  <li>Ekranı <b>veri aktarabilen</b> bir USB kablosuyla bilgisayara tak.</li>
+  <li>Aşağıdaki düğmeye bas, listeden kartı seç (<i>USB-SERIAL CH340</i> ya da <i>CP210x</i> gibi bir ad), <b>Bağlan</b> de.</li>
+  <li>"Install Kedili Saat" de, sorarsa <b>Erase</b> kutusunu işaretle ve <b>Install</b>'a bas. 1-2 dakika sürer.</li>
+</ol>
+<div class="kutu">
+  <esp-web-install-button manifest="manifest.json">
+    <button slot="activate">Saate yükle</button>
+    <span slot="unsupported">Bu tarayıcı desteklemiyor. Bilgisayarda Chrome ya da Edge ile aç.</span>
+    <span slot="not-allowed">Sayfa güvenli bağlantıyla (https) açılmalı.</span>
+  </esp-web-install-button>
+</div>
+<p class="not">Listede kart görünmüyorsa: Windows'ta "CH340 driver" arayıp sürücüyü kur, başka bir USB kablosu dene. "Connecting" aşamasında takılırsa kartın arkasındaki BOOT düğmesine basılı tutup bırak.</p>
+</main></body></html>
