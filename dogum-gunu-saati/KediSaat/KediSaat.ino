@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 9
+#define SURUM 10
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -1640,6 +1640,10 @@ void setup() {
   tuvalBas(FH, 0);
   u8f.setFontMode(1); u8f.setFont(u8g2_font_helvR12_te); u8f.setForegroundColor(SOLUK);
   String s = "Wi-Fi'ye bağlanıyor...  (sürüm " + String(SURUM) + ")";
+  esp_reset_reason_t neden = esp_reset_reason();   // beklenmedik yeniden başlamayı göster (teşhis için)
+  const char* nedenYazi = neden == ESP_RST_PANIC ? "hata" : neden == ESP_RST_INT_WDT || neden == ESP_RST_TASK_WDT || neden == ESP_RST_WDT ? "donma" :
+                          neden == ESP_RST_BROWNOUT ? "elektrik düştü" : nullptr;
+  if (nedenYazi) s += String("  · yeniden başladı: ") + nedenYazi;
   u8f.drawUTF8((320 - u8f.getUTF8Width(s.c_str())) / 2, 180, s.c_str());
 
   WiFiManager wm;
@@ -1766,7 +1770,7 @@ void loop() {
     static unsigned long sonKonumKayit = 0;
     if (ms - sonKonumKayit > 60000) { sonKonumKayit = ms; ayar.putFloat("kediX", kediX); }
   } else if (kaplama == KP_MEKTUP) {
-    unsigned long g = ms - kpBaslangic;
+    unsigned long g = millis() - kpBaslangic;
     if (mektupFaz == 0) {
       if (kpKare == 0) { W = FW; H = FH; zarfCiz(0); tuvalBas(FH, 0); kpKare = 1; }
       if (g > 1100) mektupFaz = 1;
@@ -1781,7 +1785,9 @@ void loop() {
     }
   } else if (kaplama == KP_OYUN) {
     if (oyunDegisti) { oyunDegisti = false; oyunCiz(); }
-    if (ms - oyunSonHamle > 30UL * 60 * 1000) oyunKapat();          // 30 dk hamle yoksa kapanır
+    // 30 dk hamle yoksa kapanır. Dikkat: 'ms' döngü başında alındı, oyun bu turda başladıysa ondan büyük olur;
+    // bu yüzden taze millis() ile bakılır (eskiden oyun açılır açılmaz kapanıyordu).
+    if (millis() - oyunSonHamle > 30UL * 60 * 1000) oyunKapat();
   } else if (ms - sonKare >= 100) {
     sonKare = ms; kpKare++;
     W = FW; H = FH;
