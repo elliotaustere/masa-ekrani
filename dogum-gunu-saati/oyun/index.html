@@ -38,15 +38,18 @@
   <div id="kurulum" class="kart" hidden>
     <p style="margin-top:0">Saatin <b>posta kutusu (ntfy kanal adı)</b> nedir? Bir kez yazman yeter, bu telefonda saklanır. Hiçbir yere kaydedilmez.</p>
     <input id="kanalGir" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="kanal adı">
+    <p>Hamleleri gönderecek <b>kestirmenin adı</b>:</p>
+    <input id="kestirmeGir" autocomplete="off" spellcheck="false" value="Kedi Saate Gönder">
     <button id="kaydet">Kaydet</button>
   </div>
 
   <div id="oyun" hidden>
     <div id="durum">Bağlanıyor...</div>
+    <div id="bilgi" style="text-align:center;color:#7a6f80;font-size:13px;min-height:18px;margin:-8px 0 10px"></div>
     <div class="tahta" id="tahta"></div>
     <button id="yeni">Yeni oyun başlat (ilk hamle senin)</button>
     <button id="kapat" class="ikinci">Oyunu kapat</button>
-    <p class="not">Ana ekrana eklemek için: Paylaş &gt; Ana Ekrana Ekle.<br><a href="#" id="degistir">Kanalı değiştir</a></p>
+    <p class="not">Kareye dokununca "Kedi Saate Gönder" kestirmen kısa bir an açılıp hamleyi yollar, sonra buraya döner.<br>Ana ekrana eklemek için: Paylaş &gt; Ana Ekrana Ekle.<br><a href="#" id="degistir">Kanalı değiştir</a></p>
   </div>
 </main>
 <script>
@@ -64,8 +67,13 @@ const $ = id => document.getElementById(id);
 let kanal = localStorage.getItem("kediKanal") || "";
 let durum = { t: ".........", s: 1, r: 0, a: 0, n: -1 }, kaynak = null, gonderiliyor = false;
 
+// ntfy.sh başka sitelerden (tarayıcıdan) yayına izin vermiyor. Hamleyi senin "Kedi Saate Gönder"
+// kestirmen yollar: sayfa kestirmeyi bu metinle çalıştırır, bitince sayfaya geri döner.
 function gonder(metin) {
-  return fetch("https://ntfy.sh/" + encodeURIComponent(kanal), { method: "POST", body: metin });
+  const ad = localStorage.getItem("kediKestirme") || "Kedi Saate Gönder";
+  location.href = "shortcuts://x-callback-url/run-shortcut?name=" + encodeURIComponent(ad) + "&input=text&text=" + encodeURIComponent(metin)
+    + "&x-success=" + encodeURIComponent(location.href.split("#")[0]);
+  return Promise.resolve({ ok: true });
 }
 function kazananCizgi(t) {
   const C = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
@@ -83,7 +91,7 @@ function ciz() {
     if (t[i] === "K") k.appendChild(tas("KOC"));
     else if (t[i] === "G") k.appendChild(tas("KECI"));
     else k.innerHTML = "<small>" + (i + 1) + "</small>";
-    if (t[i] === "." && siraSende) k.onclick = () => hamle(i);
+    if (t[i] === ".") k.onclick = () => siraSende ? hamle(i) : neden();
     el.appendChild(k);
   }
   let m;
@@ -96,10 +104,22 @@ function ciz() {
   else m = durum.s == 1 ? "Sıra sende 🐏" : "Keçi düşünüyor 🐐";
   $("durum").textContent = m;
 }
-async function hamle(i) {
+function bilgi(m) { $("bilgi").textContent = m; }
+function neden() {
+  if (durum.n < 0) bilgi("Önce aşağıdan yeni oyun başlat.");
+  else if (durum.r) bilgi("Bu oyun bitti. Yeni oyun başlatabilirsin.");
+  else if (durum.a != 1) bilgi("Oyun kapalı. Yeni oyun başlatabilirsin.");
+  else if (gonderiliyor) bilgi("Önceki hamlen saate gidiyor, biraz bekle.");
+  else if (durum.s != 1) bilgi("Sıra keçide. O oynayınca burada görünecek.");
+}
+let bekleZaman = null;
+function hamle(i) {
+  const once = durum.t;
   gonderiliyor = true; durum.t = durum.t.slice(0, i) + "K" + durum.t.slice(i + 1); ciz();
-  try { await gonder(String(i + 1)); } catch (e) { alert("Gönderilemedi, internetini kontrol et."); }
-  setTimeout(() => { if (gonderiliyor) { gonderiliyor = false; ciz(); } }, 15000);
+  bilgi("Kestirme açılıyor, saatin cevabı bekleniyor...");
+  gonder(String(i + 1));
+  clearTimeout(bekleZaman);
+  bekleZaman = setTimeout(() => { if (gonderiliyor) { gonderiliyor = false; durum.t = once; ciz(); bilgi("Saat bu hamleyi almadı. Kestirme çalıştı mı, saat internete bağlı mı?"); } }, 30000);
 }
 function mesaj(ev) {
   let m; try { m = JSON.parse(ev.data); } catch { return; }
@@ -107,20 +127,27 @@ function mesaj(ev) {
   const v = {}; (m.tags || []).forEach(t => { const i = t.indexOf("-"); if (i > 0) v[t.slice(0, i)] = t.slice(i + 1); });
   if (!v.t) return;
   durum = { t: v.t, s: +v.s, r: +v.r, a: +v.a, n: +v.n };
-  gonderiliyor = false; ciz();
+  if (gonderiliyor) { gonderiliyor = false; clearTimeout(bekleZaman); bilgi("Saat aldı ✓"); }
+  ciz();
 }
 function baglan() {
   if (kaynak) kaynak.close();
   kaynak = new EventSource("https://ntfy.sh/" + encodeURIComponent(kanal + "-oyun") + "/sse?since=12h");
   kaynak.onmessage = mesaj;
-  kaynak.onerror = () => { $("durum").textContent = "Bağlantı bekleniyor..."; };
+  kaynak.onopen = () => { if (!gonderiliyor) bilgi(""); };
+  kaynak.onerror = () => bilgi("Bağlantı koptu, yeniden bağlanıyor...");
 }
 function goster() {
   $("kurulum").hidden = !!kanal; $("oyun").hidden = !kanal;
   if (kanal) { ciz(); baglan(); }
 }
-$("kaydet").onclick = () => { const k = $("kanalGir").value.trim(); if (!k) return; kanal = k; localStorage.setItem("kediKanal", k); goster(); };
-$("yeni").onclick = () => { gonder("oyun"); $("durum").textContent = "Saate gönderildi..."; };
+$("kaydet").onclick = () => {
+  const k = $("kanalGir").value.trim(); if (!k) return;
+  kanal = k; localStorage.setItem("kediKanal", k);
+  localStorage.setItem("kediKestirme", $("kestirmeGir").value.trim() || "Kedi Saate Gönder");
+  goster();
+};
+$("yeni").onclick = () => { bilgi("Kestirme açılıyor..."); gonder("oyun"); };
 $("kapat").onclick = () => { gonder("oyun kapat"); };
 $("degistir").onclick = e => { e.preventDefault(); localStorage.removeItem("kediKanal"); kanal = ""; if (kaynak) kaynak.close(); goster(); };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && kanal) baglan(); });

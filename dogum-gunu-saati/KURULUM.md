@@ -69,7 +69,9 @@ Kalp, kelebek ve yazılar dokunana kadar ekranda kalır.
 ## Koç ve Keçi oyunu
 - Sen turuncu koçsun, arkadaşın beyaz keçi.
 - iPhone'unda oyun sayfasını aç: `https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/oyun/`. İlk açılışta posta kutusu (kanal) adını bir kez yaz, telefonda saklanır. Paylaş > Ana Ekrana Ekle ile uygulama gibi kullanabilirsin.
-- Sayfada tahtayı canlı görürsün, sıra sendeyken boş kareye dokunursun. Kestirmeden `oyun` ve `1`-`9` göndermek de olur.
+- Sayfada tahtayı canlı görürsün. Sıra sendeyken boş kareye dokununca **Kedi Saate Gönder** kestirmen kısa bir an açılıp hamleyi yollar, sonra sayfaya döner. (ntfy.sh, tarayıcıdan doğrudan mesaj göndermeye izin vermiyor, bu yüzden kestirme kullanılıyor.)
+- Bunun için kestirmenin sayfadan gelen yazıyı alabilmesi gerekir: kestirmenin en başına **Girdi Al (Receive input)** eylemini koy, türü **Metin**, "Girdi yoksa" kısmını **Metin İste (Ask for Text)** yap. Sonra gönderilen mesajın yerine **Kestirme Girdisi**'ni seç. Böylece elle çalıştırınca yine yazı sorar, sayfadan çalışınca hamleyi kendisi yollar.
+- Kestirmeden elle `oyun` ve `1`-`9` göndermek de olur.
 - Arkadaşın sahnenin sağ üstündeki küçük pembe # simgesine dokunarak oyun başlatabilir, kareye dokunarak oynar.
 - İstersen ntfy uygulamasında `KANALADI-oyun` kanalına abone ol. Keçi oynayınca telefonuna bildirim gelir.
 - 30 dakika hamle olmazsa oyun kendiliğinden kapanır.
