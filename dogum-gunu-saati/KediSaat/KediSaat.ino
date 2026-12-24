@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 5
+#define SURUM 6
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -1012,7 +1012,7 @@ static void ayarYazi(const char* s, int y, uint16_t renk, const uint8_t* font = 
 }
 
 // Bir hedefe basılmasını bekler, basılı kaldığı sürece ham değerlerin ortalamasını alır
-static bool hedefOku(int hx, int hy, int& rx, int& ry, unsigned long bekle) {
+static bool hedefOku(int hx, int hy, int& rx, int& ry, unsigned long bekle, int deneme = 0) {
   tft.fillRect(0, 0, 320, 240, BG);
   ayarYazi("Dokunma ayarı", 100, R(0xffb3d9));
   ayarYazi("Pembe artının ortasına bas", 125, SOLUK, u8g2_font_helvR12_te);
@@ -1020,7 +1020,7 @@ static bool hedefOku(int hx, int hy, int& rx, int& ry, unsigned long bekle) {
   tft.drawFastHLine(hx - 12, hy, 25, pembe); tft.drawFastVLine(hx, hy - 12, 25, pembe);
   tft.drawCircle(hx, hy, 6, pembe);
   unsigned long bas = millis();
-  while (dokun.touched()) delay(10);                 // önceki basış bitsin
+  while (dokun.touched()) { if (millis() - bas > 5000) return false; delay(10); }   // önceki basış bitsin (takılırsa vazgeç)
   unsigned long sonGoster = 0;
   pinMode(T_IRQ, INPUT);
   while (!dokun.touched()) {
@@ -1036,23 +1036,24 @@ static bool hedefOku(int hx, int hy, int& rx, int& ry, unsigned long bekle) {
   }
   long sx = 0, sy = 0; int n = 0;
   delay(60);
-  while (dokun.touched()) {
+  unsigned long basma = millis();
+  while (dokun.touched() && millis() - basma < 5000) {
     TS_Point p = dokun.getPoint();
     if (n < 40) { sx += p.x; sy += p.y; n++; }
     delay(15);
   }
-  if (n == 0) return hedefOku(hx, hy, rx, ry, bekle);
+  if (n == 0) return deneme < 3 && hedefOku(hx, hy, rx, ry, bekle, deneme + 1);
   rx = sx / n; ry = sy / n;
   tft.fillCircle(hx, hy, 6, R(0x7bd88f));
   delay(300);
   return true;
 }
 
-static void dokunmaAyari() {
+static void dokunmaAyari(int deneme = 0) {
   int ax, ay, bx, by, cx, cy;   // sol üst, sağ üst, sol alt
   bool ok = hedefOku(20, 20, ax, ay, 30000);
   if (ok) ok = hedefOku(300, 20, bx, by, 30000) && hedefOku(20, 220, cx, cy, 30000);
-  if (!ok) {
+  if (!ok) {   // dokunma yoksa saat kilitlenmez: eski ayarla devam eder
     tft.fillRect(0, 0, 320, 240, BG);
     ayarYazi("Dokunma algılanmadı", 110, R(0xe0685a));
     ayarYazi("Eski ayar kullanılıyor", 135, SOLUK, u8g2_font_helvR12_te);
@@ -1067,7 +1068,8 @@ static void dokunmaAyari() {
     tft.fillRect(0, 0, 320, 240, BG);
     ayarYazi("Ayar olmadı, tekrar dene", 120, R(0xe0685a));
     delay(2500);
-    return dokunmaAyari();
+    if (deneme < 2) dokunmaAyari(deneme + 1);
+    return;
   }
   dkTakas = takas; dkX0 = x0; dkX1 = x1; dkY0 = y0; dkY1 = y1;
   ayar.putInt("dkTakas", dkTakas);
