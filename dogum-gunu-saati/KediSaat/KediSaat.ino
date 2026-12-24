@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 7
+#define SURUM 8
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -75,6 +75,8 @@ const int FW = 106, FH = 80, OLCEK = 3;
 static uint16_t fb[FH][FW];
 int W = FW, H = 48;               // o an çizilen alanın boyu (sahne 106x48, kaplama 106x80)
 const int SAHNE_Y = 96;           // sahnenin ekrandaki üst kenarı
+const int AGAC_X = 17, EV_X = 72;
+uint32_t kare = 0;                 // sahne kare sayacı  // sakura gövdesi ve kulübenin sahnedeki yeri
 
 static float rastgeleF() { return (esp_random() & 0xFFFFFF) / 16777216.0f; }
 static float rastgele(int n) { double v = sin(n * 127.1) * 43758.5453; return (float)(v - floor(v)); }
@@ -98,15 +100,23 @@ static void pSaydam(uint16_t renk, float a, int x, int y, int w, int h) {
 static void tuvalTemizle(uint16_t renk) { for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) fb[y][x] = renk; }
 
 // Tuvalin ilk "satir" satırını, ekranda y0'dan başlayarak 3 kat büyütüp basar
+bool seritBindir = false;   // sahne basılırken tarih şeridini üstüne yaz
+uint16_t seritRenk[4];
+static uint8_t serit[32][320];
 static void tuvalBas(int satir, int y0) {
-  static uint16_t serit[FW * OLCEK * OLCEK];
+  static uint16_t bant[FW * OLCEK * OLCEK];
   tft.setSwapBytes(true);
   for (int y = 0; y < satir; y++) {
-    uint16_t* s = serit;
+    uint16_t* s = bant;
     for (int x = 0; x < FW; x++) { uint16_t c = fb[y][x]; *s++ = c; *s++ = c; *s++ = c; }
-    memcpy(serit + FW * OLCEK, serit, FW * OLCEK * 2);
-    memcpy(serit + FW * OLCEK * 2, serit, FW * OLCEK * 2);
-    tft.pushImage(1, y0 + y * OLCEK, FW * OLCEK, OLCEK, serit);
+    for (int k = 1; k < OLCEK; k++) memcpy(bant + FW * OLCEK * k, bant, FW * OLCEK * 2);
+    if (seritBindir) for (int k = 0; k < OLCEK; k++) {
+      int sy = y0 + y * OLCEK + k - 64;
+      if (sy < 0 || sy >= 32) continue;
+      uint16_t* r = bant + FW * OLCEK * k;
+      for (int x = 0; x < FW * OLCEK; x++) { uint8_t v = serit[sy][x + 1]; if (v) r[x] = seritRenk[v]; }
+    }
+    tft.pushImage(1, y0 + y * OLCEK, FW * OLCEK, OLCEK, bant);
   }
   tft.setSwapBytes(false);
 }
@@ -133,53 +143,75 @@ bool cizilenNokta = false;
 static bool saatHazir() { return time(nullptr) > 1700000000; }
 static struct tm simdi() { time_t n = time(nullptr); struct tm t; localtime_r(&n, &t); return t; }
 
+// Saat doğrudan gökyüzüne yazılır (24.12): rakamlar sahne tuvaline çizilir,
+// tarih yazısı ise ekranın 64-96 arasındaki şeridine bir kez hazırlanıp her karede üstüne bindirilir.
+const uint16_t SAAT_YAZI = R(0x5a3a4a), SAAT_VURGU = R(0xe0428f), SAAT_SOLUK = R(0x9a7a88);   // oyun tahtası renkleri
+const int SERIT_Y = 64, SERIT_H = 32;
+// serit[][]: 0 boş, 1 yazı, 2 vurgu, 3 gölge (tuvalBas'ın yanında tanımlı)
+const int SAAT_LX = 16, SAAT_LY = 1;
+static uint16_t ustRenk(int ekranY) {
+  float t = ekranY / 96.0f;
+  return rgb565(0xff, 0xf6 + (0xe6 - 0xf6) * t, 0xea + (0xee - 0xea) * t);
+}
+
+// Şeride iki renkli yazı hazırlar (gölgeli). sat1/sat2 ayrı satır; sat1 iki parçalı olabilir (a + vurgulu b).
+static void seritHazirla(const String& a, const String& b, const String& alt, const uint8_t* font, const uint8_t* altFont) {
+  TFT_eSprite sp(&tft);
+  sp.setColorDepth(8);
+  if (!sp.createSprite(320, SERIT_H)) { memset(serit, 0, sizeof serit); return; }
+  sp.fillSprite(TFT_BLACK);
+  u8f.begin(sp); u8f.setFontMode(1);
+  auto yaz = [&](int x, int y, const String& m, uint16_t renk) {
+    u8f.setForegroundColor(TFT_BLUE); u8f.drawUTF8(x + 1, y + 1, m.c_str());
+    u8f.setForegroundColor(renk); u8f.drawUTF8(x, y, m.c_str());
+  };
+  u8f.setFont(font);
+  int w1 = u8f.getUTF8Width(a.c_str()), w2 = u8f.getUTF8Width(b.c_str());
+  int x = (320 - w1 - w2) / 2, y = alt.length() ? 14 : 24;
+  yaz(x, y, a, TFT_WHITE); if (b.length()) yaz(x + w1, y, b, TFT_RED);
+  if (alt.length()) { u8f.setFont(altFont); yaz((320 - u8f.getUTF8Width(alt.c_str())) / 2, 29, alt, TFT_WHITE); }
+  for (int yy = 0; yy < SERIT_H; yy++) for (int xx = 0; xx < 320; xx++) {
+    uint16_t c = sp.readPixel(xx, yy);
+    bool kr = c & 0x8000, kg = c & 0x0400, kb = c & 0x0010;   // 8 bitlik tuvalde renkler yuvarlanır, bileşenlere bak
+    serit[yy][xx] = (kr && kg) ? 1 : kr ? 2 : kb ? 3 : 0;
+  }
+  sp.deleteSprite();
+  u8f.begin(tft);
+}
+
 static void ustKisimCiz(bool tamami) {
-  struct tm t = simdi();
+  static int sonGun = -1, sonDurum = -1;
   if (!saatHazir()) {
-    // Kartta pilli saat yok: internet gelene kadar yanlış saat göstermek yerine bekleme yazısı
-    static int sonDurum = -1;
     int durum = WiFi.status() == WL_CONNECTED ? 1 : 0;
     if (tamami || durum != sonDurum) {
-      sonDurum = durum;
-      tft.fillRect(0, 0, 320, SAHNE_Y, BG);
-      u8f.setFontMode(1);
-      u8f.setFont(u8g2_font_helvR14_te); u8f.setForegroundColor(SOLUK);
-      const char* s = durum ? "Saat ayarlanıyor..." : "İnternet bekleniyor...";
-      u8f.drawUTF8((320 - u8f.getUTF8Width(s)) / 2, 45, s);
-      if (!durum) {
-        u8f.setFont(u8g2_font_helvR10_te);
-        const char* s2 = "Wi-Fi değiştiyse: ekrana basılı tutup fişe tak";
-        u8f.drawUTF8((320 - u8f.getUTF8Width(s2)) / 2, 72, s2);
-      }
+      sonDurum = durum; sonGun = -1;
+      seritHazirla(durum ? "Saat ayarlanıyor..." : "İnternet bekleniyor...", "", durum ? "" : "Wi-Fi değiştiyse: ekrana basılı tutup fişe tak",
+                   u8g2_font_helvR14_te, u8g2_font_helvR08_te);
     }
     return;
   }
-  bool nokta = t.tm_sec % 2 == 0;
-  if (tamami || t.tm_min != cizilenDakika) {
-    tft.fillRect(0, 0, 320, SAHNE_Y, BG);
-    int rak[4] = {t.tm_hour / 10, t.tm_hour % 10, t.tm_min / 10, t.tm_min % 10};
-    int konum[4] = {0, 6, 14, 20};
+  struct tm t = simdi();
+  if (tamami || t.tm_mday != sonGun) {
+    sonGun = t.tm_mday; sonDurum = -1;
+    seritHazirla(String(t.tm_mday) + " " + AYLAR[t.tm_mon] + " " + String(t.tm_year + 1900) + "  ", GUNLER[t.tm_wday], "", u8g2_font_helvR14_te, nullptr);
+  }
+}
+
+// Saat rakamları gökyüzünün üstüne (beyaz, koyu gölgeli)
+static void saatRakamlari(uint16_t golge) {
+  if (!saatHazir()) return;
+  struct tm t = simdi();
+  int rak[4] = {t.tm_hour / 10, t.tm_hour % 10, t.tm_min / 10, t.tm_min % 10};
+  int konum[4] = {0, 6, 14, 20};
+  for (int pass = 0; pass < 2; pass++)
     for (int i = 0; i < 4; i++)
       for (int y = 0; y < 7; y++) for (int k = 0; k < 5; k++)
-        if (RAKAM[rak[i]][y][k] == '1')
-          tft.fillRect(SAAT_X + (konum[i] + k) * SAAT_OLCEK, SAAT_Y + y * SAAT_OLCEK, SAAT_OLCEK, SAAT_OLCEK, YAZI);
-    String tarih = String(t.tm_mday) + " " + AYLAR[t.tm_mon] + " " + String(t.tm_year + 1900) + "  ";
-    String gun = GUNLER[t.tm_wday];
-    u8f.setFontMode(1);
-    u8f.setFont(u8g2_font_helvR14_te);
-    int w1 = u8f.getUTF8Width(tarih.c_str()), w2 = u8f.getUTF8Width(gun.c_str());
-    int x = (320 - w1 - w2) / 2;
-    u8f.setForegroundColor(YAZI); u8f.drawUTF8(x, 88, tarih.c_str());
-    u8f.setForegroundColor(VURGU); u8f.drawUTF8(x + w1, 88, gun.c_str());
-    cizilenDakika = t.tm_min;
-    cizilenNokta = !nokta;
-  }
-  if (nokta != cizilenNokta) {
-    uint16_t c = nokta ? VURGU : BG;
-    tft.fillRect(SAAT_X + 12 * SAAT_OLCEK, SAAT_Y + 2 * SAAT_OLCEK, SAAT_OLCEK, SAAT_OLCEK, c);
-    tft.fillRect(SAAT_X + 12 * SAAT_OLCEK, SAAT_Y + 4 * SAAT_OLCEK, SAAT_OLCEK, SAAT_OLCEK, c);
-    cizilenNokta = nokta;
-  }
+        if (RAKAM[rak[i]][y][k] == '1') {
+          if (pass == 0) p(golge, SAAT_LX + (konum[i] + k) * 3 + 1, SAAT_LY + y * 3 + 1, 3, 3);
+          else p(R(0xffffff), SAAT_LX + (konum[i] + k) * 3, SAAT_LY + y * 3, 3, 3);
+        }
+  if (t.tm_sec % 2 == 0) { p(golge, SAAT_LX + 37, SAAT_LY + 7, 3, 3); p(golge, SAAT_LX + 37, SAAT_LY + 13, 3, 3);
+                           p(R(0xffd75e), SAAT_LX + 36, SAAT_LY + 6, 3, 3); p(R(0xffd75e), SAAT_LX + 36, SAAT_LY + 12, 3, 3); }
 }
 
 // ===================== AY, EVRE, HAVA =====================
@@ -286,20 +318,23 @@ static uint16_t kediRenk(char ch) {
   switch (ch) {
     case 'b': return R(0xe8954a); case 'd': return R(0xc46a2a); case 'w': return R(0xfff1df);
     case 'e': return R(0x1b1e26); case 'n': return R(0xff8fa3); case 'i': return R(0xffb3c1); case 'k': return R(0xf5f0e6);
+    case 'h': return R(0xffffff); case 'c': return R(0xffa3b8);
   }
   return 0;
 }
-const char* KEDI_GOVDE[9] = {
-  "..........b.....b.", "..........bi...ib.", "b.........bbbbbbb.", "b.........bebbbeb.", ".b......kkbwwnwwbk",
-  ".b.bbbbbbkbbwwwbbk", "..bbdbbdbbbbbbbb..", "..bbbdbbdbbbwwwb..", "..bbbbbbbbbbbbbb.."};
-const char* KEDI_BACAK[2][2] = {{"...b.b.....b.b....", "...w.w.....w.w...."}, {"..b...b...b...b...", "..w...w...w...w..."}};
+// Kedi yüzü "B · Parlak gözlü" (seçilen): yuvarlak kafa, parıltılı iri gözler, pembe yanaklar
+const int KEDI_SATIR = 10;
+const char* KEDI_GOVDE[KEDI_SATIR] = {
+  "..........b.....b..", ".........bib...bib.", "b........bbbbbbbbb.", "b........bhebbbhebb", ".b.......beebbbeebb",
+  ".b......kbcbwnwbcbk", ".b.bbbbbbbbbwwwbbb.", "..bbdbbdbbbbbbbbb..", "..bbbdbbdbbbwwwb...", "..bbbbbbbbbbbbbb..."};
+const char* KEDI_BACAK[2][2] = {{"...b.b.....b.b.....", "...w.w.....w.w....."}, {"..b...b...b...b....", "..w...w...w...w...."}};
 const char* KEDI_UYUR[6] = {"....b...b.....", "...bbbbbb.....", "..bbkbbkbbbbb.", ".bbbbnbbbdbbbb", "bbbbbbbbbbdbbb", ".bbbbbbbbbbbb."};
 
 static void spriteSatir(const char* sat, int x, int y, bool ayna, bool gozKapali = false) {
   int n = strlen(sat);
   for (int c = 0; c < n; c++) {
     char ch = sat[ayna ? n - 1 - c : c];
-    if (gozKapali && ch == 'e') ch = 'k';
+    if (gozKapali && (ch == 'e' || ch == 'h')) ch = 'b';   // göz kapalı: üst sıra kürk olur
     if (ch != '.') p(kediRenk(ch), x + c, y);
   }
 }
@@ -320,7 +355,6 @@ enum KediHal { K_GEZ, K_MEKTUP, K_YEMEGE, K_YIYOR, K_SUYA, K_ICIYOR, K_SEVILIYOR
 float kediX = 20; int kediYon = 1; KediHal kediHal = K_GEZ; unsigned long kediHalBitis = 0;
 struct Parca { float x, y, vx, vy; int o; uint16_t r; };
 std::vector<Parca> kalpler, pirilti, patlamalar;
-uint32_t kare = 0;
 
 struct Kutu { int x, y, w, h, i; };
 const int DOKUNMA_PAYI = 4;   // küçük hedeflere her yönden 4 piksel (ekranda 12 px) pay
@@ -335,6 +369,78 @@ static bool acMi() { return yemekGunu != bugun(); }
 static int sevgiSay() { return sevgiGunu == bugun() ? sevgiSayisi : 0; }
 static bool ilgiIstiyorMu() { return sevgiSay() < 3 && time(nullptr) - sonSevgi > 2.5 * 3600; }
 
+// ===================== KEÇİ MİSAFİR =====================
+// Beyaz keçi (arkadaşı) günde 2-3 kez kediye uğrar; doğum gününde mutlaka gelir, şapkasıyla.
+const char* KECI[9] = {
+  "............h.h.", "...........h.h..", "..........pwwww.", "...........wwew.", "..w........wwwwn",
+  ".wwwwwwwwwwwwww.", ".wwwwwwwwwwww.g.", ".wswwwwwwwwsw.g.", ".wwwwwwwwwwww..."};
+const char* KECI_BACAK[2][2] = {{"..w.w.....w.w...", "..k.k.....k.k..."}, {".w...w...w...w..", ".k...k...k...k.."}};
+static uint16_t keciRenk(char c) {
+  switch (c) {
+    case 'w': return R(0xfafafa); case 's': return R(0xdcdcdc); case 'h': return R(0xb8a080); case 'p': return R(0xffb3c1);
+    case 'e': return R(0x1b1e26); case 'n': return R(0xff8fa3); case 'g': return R(0xcfcfcf); case 'k': return R(0x5a4a40);
+  }
+  return 0;
+}
+enum KeciHal { KC_YOK, KC_GELIYOR, KC_DURUYOR, KC_GIDIYOR };
+KeciHal keciHal = KC_YOK;
+float keciX = 0; unsigned long keciBitis = 0; bool keciSapka = false;
+int keciGunu = 0, keciSayisi = 0;
+Kutu vKeci{0};
+volatile bool keciIstendi = false;
+
+static void keciCagir(bool sapka) {
+  if (keciHal != KC_YOK) return;
+  keciHal = KC_GELIYOR; keciX = FW + 2; keciSapka = sapka;
+  if (keciGunu != bugun()) { keciGunu = bugun(); keciSayisi = 0; }
+  keciSayisi++; ayar.putInt("keciG", keciGunu); ayar.putInt("keciS", keciSayisi);
+}
+
+// Dakikada bir: 09:00-21:59 arası günde 2-3 ziyaret olacak şekilde rastgele
+static void keciZamanla(bool dogumGunu) {
+  static int sonDakika = -1;
+  if (!saatHazir()) return;
+  struct tm t = simdi();
+  if (t.tm_min == sonDakika) return;
+  sonDakika = t.tm_min;
+  if (keciGunu != bugun()) { keciGunu = bugun(); keciSayisi = 0; }
+  if (t.tm_hour < 9 || t.tm_hour > 21) return;
+  int hedef = dogumGunu ? 4 : (rastgele(bugun()) < 0.5f ? 2 : 3);
+  if (keciSayisi >= hedef) return;
+  if (dogumGunu && keciSayisi == 0) { keciCagir(true); return; }
+  int kalanDakika = (21 - t.tm_hour) * 60 + (60 - t.tm_min);
+  if (rastgeleF() < (float)(hedef - keciSayisi) / max(30, kalanDakika)) keciCagir(dogumGunu);
+}
+
+static void keciCiz(int zemin, int kediGx) {
+  vKeci = {0, 0, 0, 0, 0};
+  if (keciIstendi) { keciIstendi = false; keciCagir(false); }
+  if (keciHal == KC_YOK) return;
+  float hedef = min((float)EV_X - 6, max(30.0f, (float)kediGx + 22));
+  if (keciHal == KC_GELIYOR) { keciX -= 0.5f; if (keciX <= hedef) { keciX = hedef; keciHal = KC_DURUYOR; keciBitis = millis() + 30000; } }
+  else if (keciHal == KC_DURUYOR) {
+    if (millis() > keciBitis) keciHal = KC_GIDIYOR;
+    if (kare % 24 == 0) kalpler.push_back({(float)lroundf(keciX - 4 + rastgeleF() * 4), (float)zemin - 16, 0, 0, 18, 0});
+  } else if (keciHal == KC_GIDIYOR) { keciX += 0.5f; if (keciX > FW + 2) { keciHal = KC_YOK; return; } }
+  int x = lroundf(keciX), y = zemin - 11;
+  bool yuruyor = keciHal != KC_DURUYOR;
+  bool sagaBakar = keciHal == KC_GIDIYOR;     // gelirken sola (kediye) bakar
+  for (int r = 0; r < 9; r++) {
+    const char* sat = KECI[r]; int n = strlen(sat);
+    for (int c = 0; c < n; c++) { char ch = sat[sagaBakar ? c : n - 1 - c]; if (ch != '.') p(keciRenk(ch), x + c, y + r); }
+  }
+  int b = yuruyor ? (kare / 2) % 2 : 0;
+  for (int r = 0; r < 2; r++) {
+    const char* sat = KECI_BACAK[b][r]; int n = strlen(sat);
+    for (int c = 0; c < n; c++) { char ch = sat[sagaBakar ? c : n - 1 - c]; if (ch != '.') p(keciRenk(ch), x + c, y + 9 + r); }
+  }
+  if (keciSapka) {   // doğum günü şapkası
+    int hx = sagaBakar ? x + 12 : x + 2;
+    p(R(0xff7eb6), hx, y - 1, 3, 1); p(R(0xff7eb6), hx + 1, y - 3, 1, 2); p(R(0xffd75e), hx + 1, y - 4);
+  }
+  vKeci = {x - 2, y - 4, 20, 16, 0};
+}
+
 static void sanalKedi(const Evre& e, Hava hv, int zemin, int ag, int ev) {
   time_t simdiT = time(nullptr);
   unsigned long ms = millis();
@@ -344,10 +450,10 @@ static void sanalKedi(const Evre& e, Hava hv, int zemin, int ag, int ev) {
     if (kakalar.size() < 4) kakalar.push_back(0.1f + rastgeleF() * 0.75f);
     kediKaydet();
   }
-  int solSinir = 4, sagSinir = (int)lroundf(W * 0.72f) - 20;
+  int solSinir = 4, sagSinir = EV_X - 20;
 
   // Mama kabı
-  int kx0 = ag + 9, ky0 = zemin - 3;
+  int kx0 = ag + 21, ky0 = zemin - 3;
   p(R(0x2f7fb5), kx0, ky0, 7, 1); p(R(0x4fc3f7), kx0, ky0 + 1, 7, 2);
   if (!acMi()) { p(R(0xa0522d), kx0 + 1, ky0 - 1, 5, 1); p(R(0xc97b4a), kx0 + 2, ky0 - 1); p(R(0xc97b4a), kx0 + 4, ky0 - 1); }
   vKap = {kx0 - 3, ky0 - 5, 13, 11, 0};
@@ -403,15 +509,15 @@ static void sanalKedi(const Evre& e, Hava hv, int zemin, int ag, int ev) {
       if (kediX > sagSinir) kediYon = -1;
       if (kediX < solSinir) kediYon = 1;
     }
-    gx = (int)lroundf(kediX); w = 18; h = 11; gy = zemin - h;
+    gx = (int)lroundf(kediX); w = 19; h = KEDI_SATIR + 2; gy = zemin - h;
     bool duruyor = kediHal == K_YIYOR || kediHal == K_ICIYOR || kediHal == K_SEVILIYOR || (kediHal == K_MEKTUP && kediX == mektupHedef);
     int bacak = duruyor ? 0 : (kare / 2) % 2;
     bool gozKapali = kediHal == K_SEVILIYOR || (kediHal == K_YIYOR && kare % 4 < 2);
     bool ayna = kediYon < 0;
-    for (int r = 0; r < 9; r++) spriteSatir(KEDI_GOVDE[r], gx, gy + r, ayna, r == 3 && gozKapali);
-    for (int r = 0; r < 2; r++) spriteSatir(KEDI_BACAK[bacak][r], gx, gy + 9 + r, ayna);
-    if (kediHal == K_YIYOR && kare % 6 == 0) pirilti.push_back({(float)gx + 17, (float)gy + 7, 0, 0, 4, 0});
-    if (kediHal == K_ICIYOR && kare % 4 == 0) p(R(0x9fdcff), gx + 18, gy + 9);
+    for (int r = 0; r < KEDI_SATIR; r++) spriteSatir(KEDI_GOVDE[r], gx, gy + r, ayna, r == 3 && gozKapali);
+    for (int r = 0; r < 2; r++) spriteSatir(KEDI_BACAK[bacak][r], gx, gy + KEDI_SATIR + r, ayna);
+    if (kediHal == K_YIYOR && kare % 6 == 0) pirilti.push_back({(float)gx + 18, (float)gy + 8, 0, 0, 4, 0});
+    if (kediHal == K_ICIYOR && kare % 4 == 0) p(R(0x9fdcff), gx + 19, gy + 10);
   }
   vKedi = {gx - 3, gy - 4, w + 6, h + 7, 0};
 
@@ -419,7 +525,7 @@ static void sanalKedi(const Evre& e, Hava hv, int zemin, int ag, int ev) {
   vMektup = {0, 0, 0, 0, 0};
   if (kediHal == K_MEKTUP) {
     bool vardi = kediX == mektupHedef;
-    int zx = kediYon < 0 ? gx - 5 : gx + 13, zy = gy + 5 + (!vardi && kare % 4 < 2 ? 1 : 0);
+    int zx = kediYon < 0 ? gx - 5 : gx + 14, zy = gy + 6 + (!vardi && kare % 4 < 2 ? 1 : 0);
     if (vardi && kare % 12 < 6) p(R(0xffd75e), zx - 1, zy - 1, 11, 8);
     p(R(0x7a5a3a), zx, zy, 9, 6); p(R(0xf6e7c8), zx + 1, zy + 1, 7, 4);
     uint16_t c = R(0xc9a46a);
@@ -437,6 +543,8 @@ static void sanalKedi(const Evre& e, Hava hv, int zemin, int ag, int ev) {
     int bx = gx + (w > 14 ? (kediYon < 0 ? 0 : 9) : 6), by = gy - 11 + (kare % 16 < 8 ? 0 : 1);
     balon(bx, max(1, by), kalpMi);
   }
+
+  keciCiz(zemin, gx);
 
   // Uçuşan kalpler ve pırıltılar
   for (auto it = kalpler.begin(); it != kalpler.end();) { if (it->o-- <= 0) it = kalpler.erase(it); else ++it; }
@@ -500,10 +608,139 @@ static void yildizKaymasi(const Evre& e, bool kapali, int zemin) {
   p(R(0xffffff), hx, hy - 1); p(R(0xffffff), hx, hy + 1);
 }
 
+// ===================== SAKURA AĞACI =====================
+const int8_t TACLAR[9][3] = {{-9, -21, 5}, {-3, -25, 6}, {5, -24, 6}, {12, -20, 5}, {-13, -16, 4}, {16, -15, 4}, {1, -19, 5}, {-6, -14, 3}, {9, -14, 3}};
+struct Yaprak { float x, y, vx, f; uint16_t r; };
+std::vector<Yaprak> yapraklar;
+
+static void dal(uint16_t c, int x0, int y0, float dx, float dy, int n) { for (int i = 0; i < n; i++) p(c, x0 + lroundf(dx * i), y0 + lroundf(dy * i), 2, 1); }
+
+static void sakuraCiz(const Evre& e, int zemin) {
+  bool gece = e.ad == GECE || e.ad == AKSAM;
+  const int AG = AGAC_X;
+  uint16_t gov = gece ? R(0x3a2418) : R(0x5a3424), gov2 = gece ? R(0x2a1a12) : R(0x432618);
+  for (int y = 0; y < 14; y++) { int x = AG + lroundf(sinf(y * 0.35f) * 0.8f); p(gov, x, zemin - 1 - y, 3, 1); p(gov2, x, zemin - 1 - y); }
+  p(gov, AG - 1, zemin - 1, 5, 1); p(gov2, AG - 2, zemin - 1);
+  dal(gov, AG, zemin - 12, -1, -0.6f, 9); dal(gov, AG + 2, zemin - 13, 1, -0.55f, 10); dal(gov, AG + 1, zemin - 14, 0.2f, -1, 8);
+  dal(gov, AG - 5, zemin - 15, -1.2f, 0.2f, 6); dal(gov, AG + 8, zemin - 17, 1.2f, 0.35f, 6);
+  uint16_t c1 = gece ? R(0x8a4a6e) : R(0xf7a8c8), c2 = gece ? R(0xa85a85) : R(0xffc6dc), c3 = gece ? R(0x6a3555) : R(0xe07aa6), c4 = gece ? R(0xc78aa8) : R(0xfff0f6);
+  for (int i = 0; i < 9; i++) {
+    int cx = AG + TACLAR[i][0], cy = zemin + TACLAR[i][1], r = TACLAR[i][2];
+    for (int y = -r; y <= r; y++) for (int x = -r - 1; x <= r + 1; x++) {
+      float d = (float)(x * x) / ((r + 1) * (r + 1)) + (float)(y * y) / (r * r);
+      if (d > 1) continue;
+      float n = rastgele(i * 97 + x * 13 + y * 7 + 500);
+      if (d > 0.75f && n < 0.45f) continue;
+      p(y > r * 0.3f ? (n < 0.5f ? c3 : c1) : (n < 0.3f ? c2 : c1), cx + x, cy + y);
+    }
+    p(c4, cx - 1, cy - r + 1); if (r > 4) p(c4, cx + 2, cy - r + 2);
+  }
+  for (int i = 0; i < 14; i++) p(i % 3 ? c1 : c2, AG - 14 + (int)(rastgele(i + 40) * 36), zemin + (i % 2));   // yerde biriken yapraklar
+  // süzülerek düşen yapraklar
+  if (yapraklar.size() < 9 && rastgeleF() < 0.18f) {
+    int t = (int)(rastgeleF() * 9) % 9;
+    uint16_t renk[] = {R(0xf7a8c8), R(0xffc6dc), R(0xffe0ec)};
+    yapraklar.push_back({AG + TACLAR[t][0] + (rastgeleF() * 2 - 1) * TACLAR[t][2], (float)zemin + TACLAR[t][1] + rastgeleF() * TACLAR[t][2],
+                         0.15f + rastgeleF() * 0.25f, rastgeleF() * 6, renk[(int)(rastgeleF() * 3) % 3]});
+  }
+  for (int i = (int)yapraklar.size() - 1; i >= 0; i--) {
+    Yaprak& y = yapraklar[i];
+    y.y += 0.22f; y.x += y.vx + sinf((kare + y.f * 10) / 6) * 0.25f;
+    if (y.y >= zemin || y.x > W) { yapraklar.erase(yapraklar.begin() + i); continue; }
+    p(gece ? c1 : y.r, y.x, y.y);
+    if ((int)((kare + y.f * 10) / 5) % 2 == 0) p(gece ? c1 : y.r, y.x + 1, y.y);
+  }
+}
+
+// ===================== TEK KATLI KULÜBE =====================
+struct Pencere { int8_t dx, dy; const char* const* m; uint8_t h, w; };
+const char* const KEMER[] = {"01110", "11111", "11111", "11111", "11111"};
+const char* const YUVARLAK[] = {"0110", "1111", "1111", "0110"};
+const char* const KUCUK_P[] = {"0110", "1111", "1111", "1111"};
+const Pencere PENCERELER[3] = {{10, -19, YUVARLAK, 4, 4}, {2, -10, KEMER, 5, 5}, {17, -9, KUCUK_P, 4, 4}};
+bool pencereIsik[3] = {false, true, false};
+struct Golge { bool var; int i; float x, v; } golge = {false};
+
+static bool camMi(const Pencere& w, int x, int y) { return y >= 0 && y < w.h && x >= 0 && x < w.w && w.m[y][x] == '1'; }
+
+static void evCiz(const Evre& e, int zemin) {
+  bool gece = e.ad == GECE, aksam = e.ad == AKSAM;
+  const int EV = EV_X;
+  // pencere ışıkları: arada bir biri yanar ya da söner, ışıklı pencerenin önünden karartı geçer
+  if (kare % 40 == 0) pencereIsik[(int)(rastgeleF() * 3) % 3] = rastgeleF() < (gece || aksam ? 0.75f : 0.45f);
+  if (!golge.var && rastgeleF() < 0.02f) {
+    int adaylar[3], n = 0;
+    for (int i = 0; i < 3; i++) if (pencereIsik[i]) adaylar[n++] = i;
+    if (n) golge = {true, adaylar[(int)(rastgeleF() * n) % n], -3, 0.25f + rastgeleF() * 0.15f};
+  }
+  if (golge.var) { golge.x += golge.v; if (golge.x > 6) golge.var = false; }
+
+  uint16_t duvar = gece ? R(0x9a7f78) : R(0xf8dcc8), duvarG = gece ? R(0x7d6560) : R(0xe8c3aa), ahsap = gece ? R(0x4a3026) : R(0x8a5a3c);
+  uint16_t cati = gece ? R(0x7a3a44) : R(0xd0687a), catiK = gece ? R(0x5a2832) : R(0xa84a5e), catiA = gece ? R(0x9a5260) : R(0xe88a9a);
+  p(duvar, EV, zemin - 12, 24, 12);
+  for (int y = zemin - 12; y < zemin; y++) if (y % 4 == 0) for (int x = EV + 1; x < EV + 23; x += 6) p(duvarG, x + (y % 8 ? 3 : 0), y, 2, 1);
+  p(ahsap, EV, zemin - 12, 1, 12); p(ahsap, EV + 23, zemin - 12, 1, 12);
+  for (int r = 0; r < 12; r++) {
+    int w = 30 - r * 2 - (r > 8 ? r - 8 : 0), x = EV - 3 + r + (r > 8 ? (r - 8) / 2 : 0);
+    if (w <= 0) continue;
+    p(r % 2 ? catiK : cati, x, zemin - 13 - r, w, 1);
+    if (r % 2 == 0) for (int k = x + (r % 4 ? 1 : 2); k < x + w - 1; k += 3) p(catiA, k, zemin - 13 - r);
+  }
+  p(catiK, EV - 3, zemin - 12, 30, 1);
+  p(gece ? R(0x5a4a4a) : R(0x9a7060), EV + 18, zemin - 25, 3, 7); p(gece ? R(0x3a2e2e) : R(0x6a4a40), EV + 17, zemin - 26, 5, 1);
+  for (int i = 0; i < 3; i++) {
+    float t = fmodf(kare / 3.0f + i * 8, 24);
+    p(gece ? R(0x8a8aa0) : R(0xf0eaea), EV + 19 + lroundf(sinf(t / 4) * 1.5f + t / 6), zemin - 28 - (int)(t / 2));
+  }
+  for (int i = 0; i < 3; i++) {
+    const Pencere& w = PENCERELER[i];
+    int px = EV + w.dx, py = zemin + w.dy;
+    bool acik = pencereIsik[i];
+    uint16_t cam = acik ? R(0xffcf6e) : (gece ? R(0x24305e) : R(0x9fd2ee));
+    uint16_t cerceve = gece ? R(0xf0e0d0) : R(0xffffff);
+    for (int y = -1; y <= w.h; y++) for (int x = -1; x <= w.w; x++)
+      if (!camMi(w, x, y) && (camMi(w, x + 1, y) || camMi(w, x - 1, y) || camMi(w, x, y + 1) || camMi(w, x, y - 1))) p(cerceve, px + x, py + y);
+    for (int y = 0; y < w.h; y++) for (int x = 0; x < w.w; x++) if (camMi(w, x, y)) {
+      uint16_t c = cam;
+      if (acik && (x == 0 || x == w.w - 1) && y > 0 && i > 0) c = R(0xf28aa8);   // pembe perde
+      if (!acik && !gece && x == 1 && y == 1) c = R(0xe0f4ff);
+      p(c, px + x, py + y);
+    }
+    if (acik) p(R(0xfff0b8), px + w.w / 2, py + 1);
+    if (golge.var && golge.i == i) {
+      int gx = lroundf(golge.x);
+      for (int dx = 0; dx < 2; dx++) for (int y = 1; y < w.h; y++) if (camMi(w, gx + dx, y) && !(dx == 0 && y == 1)) p(R(0x5a3a46), px + gx + dx, py + y);
+    }
+  }
+  p(ahsap, EV + 1, zemin - 4, 7, 2);
+  const uint32_t cicek[4] = {0xff6f91, 0xffd75e, 0xff8fc4, 0xffffff};
+  for (int i = 0; i < 4; i++) { p(R(0x4f9a4a), EV + 1 + i * 2, zemin - 5); p(R(cicek[i]), EV + 1 + i * 2, zemin - 6); }
+  uint16_t kapi = gece ? R(0x3e5a48) : R(0x6aa07e);
+  p(kapi, EV + 10, zemin - 8, 5, 8); p(kapi, EV + 11, zemin - 9, 3, 1);
+  p(gece ? R(0x2e4436) : R(0x528a66), EV + 12, zemin - 7, 1, 7); p(R(0xffd75e), EV + 13, zemin - 4);
+  p(gece ? R(0xc8b8a8) : R(0xb89a88), EV + 9, zemin, 7, 1);
+  bool fener = gece || aksam;
+  p(R(0x3a2a26), EV + 15, zemin - 9, 2, 1); p(fener ? R(0xffd75e) : R(0xcfc2b0), EV + 15, zemin - 8, 2, 2);
+  if (fener && kare % 20 < 17) p(R(0xfff3b0), EV + 15, zemin - 8);
+  uint16_t cali = gece ? R(0x2e5a3a) : R(0x5fae5b);
+  p(cali, EV - 3, zemin - 3, 4, 3); p(gece ? R(0x3e6e4a) : R(0x7cc96f), EV - 2, zemin - 4, 2, 1);
+  p(R(0xff8fc4), EV - 2, zemin - 3); p(R(0xffd75e), EV, zemin - 2);
+  p(cali, EV + 22, zemin - 3, 4, 3); p(R(0xff6f91), EV + 23, zemin - 3);
+}
+
+// Sahnede sağ üstte küçük # simgesi (arkadaşı buradan oyun başlatır)
+Kutu vOyun{0};
+static void oyunSimgesi() {
+  int x = W - 12, y = 1; uint16_t c = R(0xff7eb6);
+  p(R(0xffffff), x - 1, y - 1, 9, 9);
+  p(c, x + 2, y, 1, 7); p(c, x + 4, y, 1, 7); p(c, x, y + 2, 7, 1); p(c, x, y + 4, 7, 1);
+  vOyun = {x - 1, y - 1, 9, 9, 0};
+}
+
 // ===================== MANZARA =====================
 static void sahneCiz() {
   kare++;
-  W = FW; H = 48;
+  W = FW; H = FH;
   struct tm s = simdi();
   float h = s.tm_hour + s.tm_min / 60.0f;
   Evre e = evre(h);
@@ -531,12 +768,12 @@ static void sahneCiz() {
   float gunesT = (h - 6) / 13;
   if (!kapali) {
     if (gunesT >= 0 && gunesT <= 1) {
-      int gx = (int)lroundf(4 + gunesT * (W - 12)), gy = (int)lroundf(zemin - 8 - sinf(PI * gunesT) * (zemin - 14));
+      int gx = (int)lroundf(4 + gunesT * (W - 12)), gy = (int)lroundf(zemin - 8 - sinf(PI * gunesT) * 30);
       p(R(0xffd75e), gx + 1, gy, 4, 6); p(R(0xffd75e), gx, gy + 1, 6, 4); p(R(0xfff3b0), gx + 1, gy + 1, 2, 2);
     } else {
       float ayT = fmodf(h + 24 - 19, 24) / 11;
       float m = min(1.0f, ayT);
-      int ax = (int)lroundf(4 + m * (W - 12)), ay = (int)lroundf(zemin - 8 - sinf(PI * m) * (zemin - 14));
+      int ax = (int)lroundf(4 + m * (W - 12)), ay = (int)lroundf(zemin - 8 - sinf(PI * m) * 30);
       ayCiz(ax - 1, ay - 1);
     }
   }
@@ -544,11 +781,16 @@ static void sahneCiz() {
   int bulutSay = hv == H_ACIK ? 1 : hv == H_BULUT ? 5 : kapali ? 7 : 3;
   if (e.ad != GECE || hv == H_BULUT || kapali) {
     for (int b = 0; b < bulutSay; b++) {
-      int bx = (int)lroundf(fmodf(kare * (0.15f + (b % 3) * 0.05f) + b * 37, W + 30)) - 15, by = 3 + (b * 5) % 18;
+      int bx = (int)lroundf(fmodf(kare * (0.15f + (b % 3) * 0.05f) + b * 37, W + 30)) - 15, by = 24 + (b * 5) % 16;
       uint16_t bulut = kapali ? (e.ad == GECE ? R(0x3a3f55) : R(0xa3abb5)) : e.ad == GECE ? R(0x4a5070) : e.ad == GUNDUZ ? R(0xffffff) : R(0xf6c3a8);
       p(bulut, bx, by + 2, 14, 3); p(bulut, bx + 3, by, 6, 3); p(bulut, bx + 8, by + 1, 4, 2);
     }
   }
+
+  // Saat doğrudan gökyüzüne
+  uint16_t golge = rgb565(r8(e.ust) * 0.4f, g8(e.ust) * 0.4f, b8(e.ust) * 0.45f);
+  saatRakamlari(golge);
+  seritRenk[1] = R(0xffffff); seritRenk[2] = R(0xffd75e); seritRenk[3] = golge;
 
   for (int dx = 0; dx < W; dx++) {
     int d1 = (int)lroundf(14 + sinf(dx * 0.11f) * 5 + sinf(dx * 0.037f + 1) * 4);
@@ -560,19 +802,10 @@ static void sahneCiz() {
   p(e.toprak, 0, zemin + 2, W, H - zemin - 2);
   for (int tx = 0; tx < W; tx += 5) p(e.cim, tx + (tx % 3), zemin + 2);
 
-  int ag = (int)lroundf(W * 0.18f);
-  p(R(0x6b4423), ag, zemin - 6, 2, 6);
-  uint16_t yaprak = e.ad == GECE ? R(0x1f4a33) : R(0x3e8f45);
-  p(yaprak, ag - 4, zemin - 13, 10, 6); p(yaprak, ag - 2, zemin - 15, 6, 10);
-  p(e.ad == GECE ? R(0x2b5e40) : R(0x58b45d), ag - 2, zemin - 13, 2, 2);
-
-  int ev = (int)lroundf(W * 0.72f);
-  p(R(0xc9b79c), ev, zemin - 9, 14, 9);
-  for (int r = 0; r < 5; r++) p(R(0xa8473b), ev - 1 + r, zemin - 10 - r, 16 - r * 2, 1);
-  p(R(0x5a3a28), ev + 2, zemin - 6, 3, 6);
-  bool isikYanik = e.ad == GECE || e.ad == AKSAM;
-  p(isikYanik ? R(0xffd75e) : R(0x7fb6d9), ev + 8, zemin - 7, 4, 3);
-  if (isikYanik) p(R(0xfff3b0), ev + 8, zemin - 7);
+  int ag = AGAC_X;
+  sakuraCiz(e, zemin);
+  int ev = EV_X;
+  evCiz(e, zemin);
 
   dusenYildizCiz(zemin);
   sanalKedi(e, hv, zemin, ag, ev);
@@ -595,11 +828,12 @@ static void sahneCiz() {
   }
   if (!isnan(havaSicaklik) && havaTuru() != H_YOK) kucukYazi(String((int)lroundf(havaSicaklik)) + "°", 2, 2);
   // Wi-Fi yoksa sağ üstte küçük kırmızı nokta
+  oyunSimgesi();
   if (WiFi.status() != WL_CONNECTED) p(R(0xe0685a), W - 3, 1, 2, 2);
 }
 
 // ===================== KAPLAMALAR (kalp, kelebek, piksel yazı, mektup) =====================
-enum Kaplama { KP_YOK, KP_KALP, KP_KELEBEK, KP_YAZI, KP_MEKTUP };
+enum Kaplama { KP_YOK, KP_KALP, KP_KELEBEK, KP_YAZI, KP_MEKTUP, KP_OYUN };
 Kaplama kaplama = KP_YOK;
 uint32_t kpKare = 0;
 unsigned long kpBaslangic = 0;
@@ -870,6 +1104,61 @@ SemaphoreHandle_t kilit;
 volatile bool guncellemeIstendi = false;
 volatile int guncellemeSonuc = 0;   // 0 yok, 1 güncel, 2 hata
 
+// Oyun durumunu Mercansu'nun sayfasına bildirmek için (ana görev doldurur, ağ görevi gönderir)
+String oyunYayini;            // ntfy JSON gövdesi
+volatile bool oyunYayinVar = false;
+
+static void gelenSatir(const String& satir, String& sonId) {
+  if (satir.length() < 5 || satir[0] != '{') return;
+  JsonDocument d;
+  if (deserializeJson(d, satir)) return;
+  if (String((const char*)(d["event"] | "")) != "message") return;
+  Gelen g{(const char*)(d["id"] | ""), (const char*)(d["message"] | ""), (const char*)(d["title"] | ""), (time_t)(d["time"] | 0)};
+  sonId = g.id;
+  xSemaphoreTake(kilit, portMAX_DELAY); gelenKutusu.push_back(g); xSemaphoreGive(kilit);
+  agAyar.putString("ntfyId", sonId);
+}
+
+// ntfy'a açık bağlantı: mesaj gelir gelmez düşer. 8 sn'de bir yeni TLS bağlantısı kurmaktan
+// daha az internet ve işlemci harcar (sunucu yalnızca 45 sn'de bir küçük bir "hâlâ buradayım" yollar).
+// İstek gelirse (güncelleme, oyun, hava) bağlantıyı kapatıp döner. Bağlanamazsa false döner.
+static bool ntfyDinle(String& sonId, unsigned long hepsiBitis) {
+  WiFiClientSecure c; guvenli(c);
+  c.setTimeout(10);
+  if (!c.connect("ntfy.sh", 443)) return false;
+  c.print("GET /" + kanal + "/json?since=" + (sonId.length() ? sonId : String("12h")) + " HTTP/1.0\r\nHost: ntfy.sh\r\nUser-Agent: KediSaat\r\n\r\n");
+  String satir; bool baslik = true, ilk = true;
+  unsigned long sonVeri = millis();
+  while (c.connected() || c.available()) {
+    while (c.available()) {
+      char ch = c.read(); sonVeri = millis();
+      if (ch == '\r') continue;
+      if (ch != '\n') { if (satir.length() < 8000) satir += ch; continue; }
+      if (baslik) {
+        if (ilk) { ilk = false; if (satir.indexOf(" 200") < 0) { c.stop(); return false; } }
+        if (!satir.length()) baslik = false;
+      } else gelenSatir(satir, sonId);
+      satir = "";
+    }
+    if (guncellemeIstendi || oyunYayinVar || millis() > hepsiBitis || WiFi.status() != WL_CONNECTED) break;
+    if (millis() - sonVeri > 100000) break;   // 45 sn'lik işaret gelmediyse bağlantı ölmüştür
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+  c.stop();
+  return !baslik;
+}
+
+static void oyunGonder() {
+  String govde;
+  xSemaphoreTake(kilit, portMAX_DELAY); govde = oyunYayini; oyunYayinVar = false; xSemaphoreGive(kilit);
+  WiFiClientSecure c; guvenli(c);
+  HTTPClient http; http.setTimeout(10000);
+  if (!http.begin(c, "https://ntfy.sh/")) return;
+  http.addHeader("Content-Type", "application/json");
+  http.POST(govde);
+  http.end();
+}
+
 static void ntfySorgula(String& sonId) {
   WiFiClientSecure c; guvenli(c);
   HTTPClient http; http.setTimeout(10000);
@@ -930,8 +1219,20 @@ static void agGorevi(void*) {
       guncellemeSonuc = r == HTTP_UPDATE_NO_UPDATES ? 1 : 2;
       guncellemeIstendi = false;
     }
-    if (kanal.length() && (sonNtfy == 0 || millis() - sonNtfy > 8000)) { sonNtfy = millis(); ntfySorgula(sonId); }
+    if (oyunYayinVar) oyunGonder();
     if (sonHava == 0 || millis() - sonHava > 30UL * 60 * 1000) { sonHava = millis(); havaSorgula(); }
+    if (kanal.length()) {
+      // Açık bağlantıyla dinle (en geç hava zamanı gelince ya da 15 dk sonra yeniden bağlanır)
+      unsigned long bitis = min(sonHava + 30UL * 60 * 1000, millis() + 15UL * 60 * 1000);
+      unsigned long bas = millis();
+      bool ok = ntfyDinle(sonId, bitis);
+      bool istek = guncellemeIstendi || oyunYayinVar;
+      if (!ok || (millis() - bas < 3000 && !istek)) {
+        // Açık bağlantı olmadı: eski usul tek seferlik sorgu, sonra biraz bekle
+        if (millis() - sonNtfy > 8000) { sonNtfy = millis(); ntfySorgula(sonId); }
+        vTaskDelay(pdMS_TO_TICKS(8000));
+      }
+    }
     vTaskDelay(pdMS_TO_TICKS(200));
   }
 }
@@ -946,6 +1247,9 @@ const char* YARDIM =
   "yaz: ...  istediğin piksel yazı\n"
   "güncelle  yeni sürümü yükler\n"
   "dokunma  dokunma ayar ekranı\n"
+  "oyun · 1-9  tic tac toe (sen koç)\n"
+  "keçi  keçiyi çağırır\n"
+  "doğum: 04.01 · isim: ...  ayarlar\n"
   "yardım  bu liste";
 
 static void mektupGeldi(const String& metin, time_t zaman) {
@@ -977,6 +1281,135 @@ static void kaplamaAc(Kaplama k) {
   kaplama = k; kpKare = 0; kpBaslangic = millis(); isiltilar.clear();
 }
 
+// ===================== TIC TAC TOE: turuncu koç (Mercansu) - beyaz keçi (arkadaşı) =====================
+// Mercansu iPhone'undaki sayfadan ya da kestirmeden "oyun" ve 1-9 gönderir (telefon tuş takımı: üst sıra 1 2 3).
+// Arkadaşı sahnedeki küçük # simgesine dokunarak başlatır, kareye dokunarak oynar.
+const int KOC = 1, KECI_TAS = 2;
+int8_t tahta[9];
+bool oyunVar = false, oyunDegisti = false;
+int oyunSira = KOC, oyunSonuc = 0;   // sonuç: 0 sürüyor, 1 koç, 2 keçi, 3 berabere
+int8_t kazananCizgi[3] = {-1, -1, -1};
+unsigned long oyunSonHamle = 0;
+uint32_t oyunNo = 0;
+static void anaEkranaDon();
+
+// Taşlar (seçilen: koç A, keçi A) — karşıya bakan kafalar, 16 piksel
+const char* KOC_KAFA[13] = {
+  "....oooooooo....", "...oLLLLLLLLo...", "..oLLFLLLLFLLo..", ".ooLLLLLLLLLLoo.", "oYYoFFFFFFFFoYYo", "YyyoFheFFheFoyyY", "YyYoFeeFFeeFoYyY", "oYYoFFFFFFFFoYYo", ".ooFkFFFFFFkFoo.", "...oFFLLLLFFo...", "...oFLLnnLLFo...", "....oLLLLLLo....", ".....oooooo....."};
+const char* KECI_KAFA[15] = {
+  "..oo........oo..", "..oyo......oyo..", "...oyooooooyo...", "oooowwwwwwwwoooo", "oppswwwwwwwwsppo", "..oowhewwhewoo..", "...oweewweewo...", "...owwwwwwwwo...", "...owkwwwwkwo...", "....owwsswwo....", "....owwnnwwo....", ".....owwwwo.....", "......oggo......", "......oggo......", ".......oo......."};
+static uint16_t tasRenk(char c, int tas) {
+  switch (c) {
+    case 'o': return tas == KOC ? R(0x6a3a22) : R(0x7a7080);
+    case 'F': return R(0xe8954a); case 'd': return R(0xc46a2a); case 'L': return R(0xf6b57a); case 'y': return R(0xd9b48a);
+    case 'Y': return R(0xa07850); case 'w': return R(0xfafafa); case 's': return R(0xe2e2e8); case 'c': return R(0xfff1df);
+    case 'e': return R(0x1b1e26); case 'h': return R(0xffffff); case 'n': return R(0xff8fa3); case 'k': return R(0xffa3b8);
+    case 'p': return R(0xffb3c1); case 'g': return R(0xd0d0d8);
+  }
+  return 0;
+}
+static void tasCiz(int tas, int x, int y) {
+  const char** sp = tas == KOC ? KOC_KAFA : KECI_KAFA;
+  int n = tas == KOC ? 13 : 15;
+  for (int r = 0; r < n; r++) for (int c = 0; sp[r][c]; c++) if (sp[r][c] != '.') p(tasRenk(sp[r][c], tas), x + c, y + r);
+}
+
+static int oyunKazanan() {
+  static const int8_t C[8][3] = {{0,1,2},{3,4,5},{6,7,8},{0,3,6},{1,4,7},{2,5,8},{0,4,8},{2,4,6}};
+  for (auto& c : C) if (tahta[c[0]] && tahta[c[0]] == tahta[c[1]] && tahta[c[1]] == tahta[c[2]]) {
+    for (int i = 0; i < 3; i++) kazananCizgi[i] = c[i];
+    return tahta[c[0]];
+  }
+  for (int i = 0; i < 9; i++) if (!tahta[i]) return 0;
+  return 3;
+}
+
+// Mercansu'nun sayfasına (kanal-oyun) durumu yollar: tahta, sıra, sonuç. Mesaj, ntfy uygulamasında bildirim olarak da okunur.
+static void oyunYayinla() {
+  if (!kanal.length()) return;
+  char t[10]; for (int i = 0; i < 9; i++) t[i] = tahta[i] == KOC ? 'K' : tahta[i] == KECI_TAS ? 'G' : '.'; t[9] = 0;
+  String metin;
+  if (!oyunVar && oyunSonuc == 0) metin = "Oyun kapandı";
+  else if (oyunSonuc == KOC) metin = "Koç kazandı! 🐏🎉";
+  else if (oyunSonuc == KECI_TAS) metin = "Keçi kazandı! 🐐🎉";
+  else if (oyunSonuc == 3) metin = "Berabere 🤝";
+  else metin = oyunSira == KOC ? "Sıra sende (koç) 🐏" : "Keçi düşünüyor 🐐";
+  JsonDocument d;
+  d["topic"] = kanal + "-oyun"; d["title"] = "Kedili Saat oyunu"; d["message"] = metin;
+  JsonArray tg = d["tags"].to<JsonArray>();
+  tg.add(String("t-") + t); tg.add(String("s-") + oyunSira); tg.add(String("r-") + oyunSonuc); tg.add(String("a-") + (oyunVar ? 1 : 0)); tg.add(String("n-") + oyunNo);
+  String govde; serializeJson(d, govde);
+  xSemaphoreTake(kilit, portMAX_DELAY); oyunYayini = govde; oyunYayinVar = true; xSemaphoreGive(kilit);
+}
+
+static void oyunBaslat(int ilk) {
+  memset(tahta, 0, sizeof tahta);
+  oyunVar = true; oyunSira = ilk; oyunSonuc = 0; kazananCizgi[0] = -1; oyunNo++;
+  oyunSonHamle = millis(); oyunDegisti = true;
+  kaplamaAc(KP_OYUN);
+  oyunYayinla();
+}
+static void oyunKapat() {
+  oyunVar = false; oyunSonuc = 0; oyunYayinla();
+  if (kaplama == KP_OYUN) anaEkranaDon();
+}
+static void hamle(int tas, int kare9) {
+  if (!oyunVar || oyunSonuc || oyunSira != tas || kare9 < 0 || kare9 > 8 || tahta[kare9]) return;
+  tahta[kare9] = tas; oyunSonHamle = millis();
+  oyunSonuc = oyunKazanan();
+  if (!oyunSonuc) oyunSira = tas == KOC ? KECI_TAS : KOC;
+  if (kaplama != KP_OYUN) kaplamaAc(KP_OYUN);
+  oyunDegisti = true;
+  oyunYayinla();
+}
+
+// Tahta solda: 3 x 22 mantıksal piksel kare (ekranda 66 px), sağda yazılar
+const int TAHTA_X = 4, TAHTA_Y = 5, KARE_B = 22;
+static void oyunCiz() {
+  W = FW; H = FH;
+  for (int y = 0; y < H; y++) p(ustRenk(y * 3 * 96 / 240 + 1), 0, y, W, 1);
+  uint16_t cizgi = R(0xd0687a);
+  for (int i = 1; i < 3; i++) { p(cizgi, TAHTA_X + i * KARE_B - 1, TAHTA_Y, 2, KARE_B * 3); p(cizgi, TAHTA_X, TAHTA_Y + i * KARE_B - 1, KARE_B * 3, 2); }
+  for (int i = 0; i < 9; i++) {
+    int x = TAHTA_X + (i % 3) * KARE_B, y = TAHTA_Y + (i / 3) * KARE_B;
+    bool kaz = oyunSonuc && oyunSonuc != 3 && (i == kazananCizgi[0] || i == kazananCizgi[1] || i == kazananCizgi[2]);
+    if (kaz) p(R(0xffe08a), x + 2, y + 2, KARE_B - 4, KARE_B - 4);
+    if (tahta[i]) tasCiz(tahta[i], x + 3, y + (tahta[i] == KOC ? 4 : 3));
+    else { // boş karede küçük rakam (Mercansu'nun hangi sayıyı yollayacağını görmek için)
+      kucukYazi(String(i + 1), x + KARE_B / 2 - 2, y + KARE_B / 2 - 3);
+    }
+  }
+  tuvalBas(FH, 0);
+  // Sağ panel
+  u8f.setFontMode(1);
+  int px = 3 * KARE_B * 3 + TAHTA_X * 3 + 12;
+  u8f.setFont(u8g2_font_helvB12_te); u8f.setForegroundColor(SAAT_YAZI);
+  const char* s1; const char* s2 = "";
+  if (oyunSonuc == KOC) { s1 = "Koç"; s2 = "kazandı!"; }
+  else if (oyunSonuc == KECI_TAS) { s1 = "Keçi"; s2 = "kazandı!"; }
+  else if (oyunSonuc == 3) { s1 = "Berabere"; s2 = ""; }
+  else if (oyunSira == KECI_TAS) { s1 = "Sıra"; s2 = "sende!"; }
+  else { s1 = "Koç"; s2 = "düşünüyor..."; }
+  u8f.drawUTF8(px, 40, s1); u8f.drawUTF8(px, 60, s2);
+  u8f.setFont(u8g2_font_helvR08_te); u8f.setForegroundColor(SAAT_SOLUK);
+  u8f.drawUTF8(px, 90, "Sen: keçi");
+  u8f.drawUTF8(px, 104, "Mercansu: koç");
+  if (oyunSonuc) u8f.drawUTF8(px, 150, "Dokun: yeni oyun");
+  tft.fillRoundRect(px - 2, 196, 74, 30, 8, R(0xd0687a));
+  u8f.setFont(u8g2_font_helvB10_te); u8f.setForegroundColor(R(0xffffff));
+  u8f.drawUTF8(px + 37 - u8f.getUTF8Width("Kapat") / 2, 216, "Kapat");
+}
+
+static void oyunDokun(int sx, int sy) {
+  int px = 3 * KARE_B * 3 + TAHTA_X * 3 + 12;
+  if (sx >= px - 8 && sy >= 188) { oyunKapat(); return; }
+  if (oyunSonuc) { oyunBaslat(KECI_TAS); return; }
+  int x = (sx - 1) / OLCEK - TAHTA_X, y = sy / OLCEK - TAHTA_Y;
+  if (x < 0 || y < 0 || x >= KARE_B * 3 || y >= KARE_B * 3) return;
+  hamle(KECI_TAS, (y / KARE_B) * 3 + x / KARE_B);
+}
+
+
 static void mesajIsle(const Gelen& g) {
   String t = g.metin; t.trim();
   if (!t.length()) return;
@@ -992,6 +1425,25 @@ static void mesajIsle(const Gelen& g) {
   if (k == "günaydın" || k == "gunaydin" || k == "günaydın!") { if (taze) pikselYazi("GÜNAYDIN!", &YT_SABAH); return; }
   if (k == "iyi geceler" || k == "iyi geceler!") { if (taze) pikselYazi("İYİ GECELER!", &YT_GECE); return; }
   if (basliyor(t, "yaz", kalan)) { if (taze) pikselYazi(kalan.substring(0, 60), &YT_PEMBE); return; }
+  if (k == "oyun kapat" || k == "oyunu kapat") { if (oyunVar) oyunKapat(); return; }
+  if (k == "oyun" || k == "oyun başlat" || k == "yeni oyun") { if (time(nullptr) - g.zaman < 600) oyunBaslat(KOC); return; }
+  if (k.length() == 1 && k[0] >= '1' && k[0] <= '9') { if (time(nullptr) - g.zaman < 600) hamle(KOC, k[0] - '1'); return; }   // oyun hamlesi, mektup olmaz
+  if (k == "keçi" || k == "keci" || t == "🐐") { if (taze) keciIstendi = true; return; }
+  if (basliyor(t, "doğum", kalan) || basliyor(t, "dogum", kalan)) {
+    kalan.replace("/", "."); kalan.replace("-", ".");
+    int nokta = kalan.indexOf('.'), gun = kalan.toInt(), ay = nokta > 0 ? kalan.substring(nokta + 1).toInt() : 0;
+    if (gun >= 1 && gun <= 31 && ay >= 1 && ay <= 12) {
+      char b[6]; snprintf(b, sizeof b, "%02d.%02d", gun, ay); dogum = b; ayar.putString("dogum", dogum);
+      dogumGosterildi = 0; ayar.putInt("dogumG", 0);
+      pikselYazi("DOĞUM GÜNÜ " + dogum, &YT_PEMBE);
+    }
+    return;
+  }
+  if (basliyor(t, "isim", kalan) || basliyor(t, "ad", kalan)) {
+    isim = kalan.substring(0, 20); ayar.putString("isim", isim);
+    pikselYazi("MERHABA " + isim + "!", &YT_PEMBE);
+    return;
+  }
   if (k == "dokunma" || k == "dokunma ayarı" || k == "dokunma ayari" || k == "ayar") { if (taze) dokunmaAyariIstendi = true; return; }
   if (k == "kelebek" || t == "🦋") { if (taze) kaplamaAc(KP_KELEBEK); return; }
   if (k == "kalp" || t == "❤️" || t == "❤" || t == "<3" || t == "💖" || t == "💕") { if (taze) kaplamaAc(KP_KALP); return; }
@@ -1101,11 +1553,17 @@ static void dokunmaAyari(int deneme = 0) {
 }
 
 static void sahneDokun(int sx, int sy) {
-  int x = (sx - 1) / OLCEK, y = (sy - SAHNE_Y) / OLCEK;
+  int x = (sx - 1) / OLCEK, y = sy / OLCEK;
+  if (icinde(vOyun, x, y)) { if (oyunVar) { kaplamaAc(KP_OYUN); oyunDegisti = true; } else oyunBaslat(KECI_TAS); return; }
+  if (y < 21) { if (!mektuplar.empty()) mektupAc(); return; }   // saatin olduğu üst kısım: mektup varsa açar
   for (auto& v : vYildizlar) if (icinde(v, x, y)) { yildizPatlat(v.i); return; }
   for (auto& v : vKakalar) if (icinde(v, x, y)) {
     kakalar.erase(kakalar.begin() + v.i); kediKaydet();
     for (int j = 0; j < 5; j++) pirilti.push_back({v.x + 2 + rastgeleF() * 8, v.y + 2 + rastgeleF() * 6, 0, 0, 6, 0});
+    return;
+  }
+  if (icinde(vKeci, x, y)) {
+    for (int k = 0; k < 4; k++) kalpler.push_back({(float)lroundf(vKeci.x + 4 + rastgeleF() * 10), (float)vKeci.y + 4, 0, 0, 14 + k * 3, 0});
     return;
   }
   if (icinde(vKap, x, y)) {
@@ -1158,9 +1616,10 @@ void setup() {
 
   ayar.begin("kedisaat", false);
   agAyar.begin("kedisaat2", false);
-  kanal = ayar.getString("kanal", ""); isim = ayar.getString("isim", "");
+  kanal = ayar.getString("kanal", ""); isim = ayar.getString("isim", "Gigimi");
   dogum = ayar.getString("dogum", ""); konum = ayar.getString("konum", "41.01,28.98");
   durumYukle();
+  keciGunu = ayar.getInt("keciG", 0); keciSayisi = ayar.getInt("keciS", 0);
   dokunmaYukle();
   kediX = ayar.getFloat("kediX", 20);
   apSifre = ayar.getString("apSifre", "");
@@ -1172,8 +1631,8 @@ void setup() {
 
   // Açılış: kedi ve sürüm
   W = FW; H = FH; tuvalTemizle(BG);
-  for (int r = 0; r < 9; r++) spriteSatir(KEDI_GOVDE[r], 44, 30 + r, false);
-  for (int r = 0; r < 2; r++) spriteSatir(KEDI_BACAK[0][r], 44, 39 + r, false);
+  for (int r = 0; r < KEDI_SATIR; r++) spriteSatir(KEDI_GOVDE[r], 44, 30 + r, false);
+  for (int r = 0; r < 2; r++) spriteSatir(KEDI_BACAK[0][r], 44, 30 + KEDI_SATIR + r, false);
   tuvalBas(FH, 0);
   u8f.setFontMode(1); u8f.setFont(u8g2_font_helvR12_te); u8f.setForegroundColor(SOLUK);
   String s = "Wi-Fi'ye bağlanıyor...  (sürüm " + String(SURUM) + ")";
@@ -1217,10 +1676,9 @@ void setup() {
   kilit = xSemaphoreCreateMutex();
   xTaskCreatePinnedToCore(agGorevi, "ag", 12288, nullptr, 1, nullptr, 0);
 
-  if (!ayar.isKey("dkX0")) dokunmaAyari();   // ilk açılışta bir kez dokunma ayarı
+  // Dokunma ayarı açılışta kendiliğinden açılmaz (açılışı 30 sn bekletiyordu); iPhone'dan "dokunma" ile açılır.
 
   tft.fillScreen(BG);
-  tft.drawRect(0, SAHNE_Y - 1, 320, 240 - SAHNE_Y + 1, CERCEVE);
   ustKisimCiz(true);
 
   if (agAyar.getInt("yeniSurum", 0)) {
@@ -1234,7 +1692,6 @@ void setup() {
 static void anaEkranaDon() {
   kaplama = KP_YOK;
   tft.fillScreen(BG);
-  tft.drawRect(0, SAHNE_Y - 1, 320, 240 - SAHNE_Y + 1, CERCEVE);
   ustKisimCiz(true);
 }
 
@@ -1261,6 +1718,13 @@ void loop() {
     return;
   }
 
+  // Keçi misafir (doğum gününde mutlaka)
+  if (saatHazir()) {
+    struct tm t = simdi();
+    bool dg = dogum.length() >= 4 && t.tm_mday == dogum.substring(0, 2).toInt() && t.tm_mon + 1 == dogum.substring(3, 5).toInt();
+    keciZamanla(dg);
+  }
+
   // Doğum günü: sabah 8'den sonra bir kez
   if (saatHazir() && dogum.length() >= 4 && kaplama == KP_YOK) {
     struct tm t = simdi();
@@ -1280,12 +1744,13 @@ void loop() {
     if (sonParlaklik != 255) { analogWrite(ARKA_ISIK, 255); sonParlaklik = 255; }
     else if (kaplama == KP_MEKTUP) {
       if (mektupFaz == 2) { mektuplar.erase(mektuplar.begin()); mektupKaydet(); anaEkranaDon(); }
+    } else if (kaplama == KP_OYUN) {
+      oyunDokun(dx, dy);
     } else if (kaplama != KP_YOK) {
       anaEkranaDon();
-    } else if (dy >= SAHNE_Y) {
+      if (oyunVar) { kaplamaAc(KP_OYUN); oyunDegisti = true; }
+    } else {
       sahneDokun(dx, dy);
-    } else if (!mektuplar.empty()) {
-      mektupAc();
     }
   }
   basiliydi = basili;
@@ -1293,7 +1758,7 @@ void loop() {
   // Çizim
   if (kaplama == KP_YOK) {
     ustKisimCiz(false);
-    if (ms - sonKare >= 125) { sonKare = ms; sahneCiz(); tuvalBas(48, SAHNE_Y); }
+    if (ms - sonKare >= 125) { sonKare = ms; sahneCiz(); seritBindir = true; tuvalBas(FH, 0); seritBindir = false; }
     static unsigned long sonKonumKayit = 0;
     if (ms - sonKonumKayit > 60000) { sonKonumKayit = ms; ayar.putFloat("kediX", kediX); }
   } else if (kaplama == KP_MEKTUP) {
@@ -1310,6 +1775,9 @@ void loop() {
     } else if (ms - sonKare >= 45) {
       sonKare = ms; mektupHarfYaz();
     }
+  } else if (kaplama == KP_OYUN) {
+    if (oyunDegisti) { oyunDegisti = false; oyunCiz(); }
+    if (ms - oyunSonHamle > 30UL * 60 * 1000) oyunKapat();          // 30 dk hamle yoksa kapanır
   } else if (ms - sonKare >= 100) {
     sonKare = ms; kpKare++;
     W = FW; H = FH;

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Koç Keçi">
+<meta name="theme-color" content="#fbf6f2">
+<title>Koç ve Keçi</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: #fbf6f2; color: #2b2230; font: 17px/1.45 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 420px; margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) 18px 40px; }
+  h1 { font-size: 24px; margin: 0 0 2px; }
+  .alt { color: #7a6f80; font-size: 14px; margin: 0 0 18px; }
+  #durum { font-size: 21px; font-weight: 700; min-height: 32px; margin: 6px 0 14px; text-align: center; }
+  .tahta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .kare { aspect-ratio: 1; border-radius: 18px; background: #fff6ea; border: 2px solid #f3c6d6; display: flex; align-items: center; justify-content: center; position: relative; }
+  .kare.bos.oyna { cursor: pointer; border-color: #e0428f; }
+  .kare.bos.oyna:active { background: #ffe3f0; }
+  .kare.kaz { background: #fff0b0; border-color: #f2b544; }
+  .kare small { position: absolute; top: 6px; left: 9px; color: #c9a9b8; font-size: 12px; }
+  .kare canvas { width: 70%; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .bekle .kare canvas { opacity: .55; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 14px; padding: 13px 16px; width: 100%; margin-top: 16px; background: #e0428f; color: #fff; }
+  button.ikinci { background: #fff; color: #a3195b; border: 1px solid #f3c6d6; }
+  input { font: inherit; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #e3cfd9; background: #fff; }
+  .kart { background: #fff; border: 1px solid #eadfe6; border-radius: 18px; padding: 16px; }
+  .not { color: #7a6f80; font-size: 13px; margin-top: 18px; text-align: center; }
+  a { color: #a3195b; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Koç ve Keçi</h1>
+  <p class="alt">Sen turuncu koçsun, beyaz keçi saatin başında.</p>
+
+  <div id="kurulum" class="kart" hidden>
+    <p style="margin-top:0">Saatin <b>posta kutusu (ntfy kanal adı)</b> nedir? Bir kez yazman yeter, bu telefonda saklanır. Hiçbir yere kaydedilmez.</p>
+    <input id="kanalGir" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="kanal adı">
+    <button id="kaydet">Kaydet</button>
+  </div>
+
+  <div id="oyun" hidden>
+    <div id="durum">Bağlanıyor...</div>
+    <div class="tahta" id="tahta"></div>
+    <button id="yeni">Yeni oyun başlat (ilk hamle senin)</button>
+    <button id="kapat" class="ikinci">Oyunu kapat</button>
+    <p class="not">Ana ekrana eklemek için: Paylaş &gt; Ana Ekrana Ekle.<br><a href="#" id="degistir">Kanalı değiştir</a></p>
+  </div>
+</main>
+<script>
+const SP = {"KOC": ["....oooooooo....", "...oLLLLLLLLo...", "..oLLFLLLLFLLo..", ".ooLLLLLLLLLLoo.", "oYYoFFFFFFFFoYYo", "YyyoFheFFheFoyyY", "YyYoFeeFFeeFoYyY", "oYYoFFFFFFFFoYYo", ".ooFkFFFFFFkFoo.", "...oFFLLLLFFo...", "...oFLLnnLLFo...", "....oLLLLLLo....", ".....oooooo....."], "KECI": ["..oo........oo..", "..oyo......oyo..", "...oyooooooyo...", "oooowwwwwwwwoooo", "oppswwwwwwwwsppo", "..oowhewwhewoo..", "...oweewweewo...", "...owwwwwwwwo...", "...owkwwwwkwo...", "....owwsswwo....", "....owwnnwwo....", ".....owwwwo.....", "......oggo......", "......oggo......", ".......oo......."]};
+const RENK = {F:"#e8954a",d:"#c46a2a",L:"#f6b57a",y:"#d9b48a",Y:"#a07850",w:"#fafafa",s:"#e2e2e8",c:"#fff1df",e:"#1b1e26",h:"#ffffff",n:"#ff8fa3",k:"#ffa3b8",p:"#ffb3c1",g:"#d0d0d8"};
+function tas(tur) {
+  const sp = SP[tur], cv = document.createElement("canvas"), s = 6;
+  cv.width = 16 * s; cv.height = 16 * s;
+  const c = cv.getContext("2d"), oy = Math.floor((16 - sp.length) / 2);
+  sp.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const ch = r[x]; if (ch === ".") continue;
+    c.fillStyle = ch === "o" ? (tur === "KOC" ? "#6a3a22" : "#7a7080") : RENK[ch]; c.fillRect(x * s, (y + oy) * s, s, s); } });
+  return cv;
+}
+const $ = id => document.getElementById(id);
+let kanal = localStorage.getItem("kediKanal") || "";
+let durum = { t: ".........", s: 1, r: 0, a: 0, n: -1 }, kaynak = null, gonderiliyor = false;
+
+function gonder(metin) {
+  return fetch("https://ntfy.sh/" + encodeURIComponent(kanal), { method: "POST", body: metin });
+}
+function kazananCizgi(t) {
+  const C = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  for (const c of C) if (t[c[0]] !== "." && t[c[0]] === t[c[1]] && t[c[1]] === t[c[2]]) return c;
+  return [];
+}
+function ciz() {
+  const t = durum.t, siraSende = durum.a == 1 && durum.r == 0 && durum.s == 1 && !gonderiliyor;
+  const kaz = durum.r == 1 || durum.r == 2 ? kazananCizgi(t) : [];
+  const el = $("tahta"); el.innerHTML = "";
+  el.parentElement.classList.toggle("bekle", gonderiliyor);
+  for (let i = 0; i < 9; i++) {
+    const k = document.createElement("div");
+    k.className = "kare" + (t[i] === "." ? " bos" : "") + (t[i] === "." && siraSende ? " oyna" : "") + (kaz.includes(i) ? " kaz" : "");
+    if (t[i] === "K") k.appendChild(tas("KOC"));
+    else if (t[i] === "G") k.appendChild(tas("KECI"));
+    else k.innerHTML = "<small>" + (i + 1) + "</small>";
+    if (t[i] === "." && siraSende) k.onclick = () => hamle(i);
+    el.appendChild(k);
+  }
+  let m;
+  if (durum.n < 0) m = "Henüz oyun yok. Başlatmak için aşağıya bas.";
+  else if (durum.r == 1) m = "Kazandın! 🐏🎉";
+  else if (durum.r == 2) m = "Keçi kazandı 🐐";
+  else if (durum.r == 3) m = "Berabere 🤝";
+  else if (durum.a != 1) m = "Oyun kapalı.";
+  else if (gonderiliyor) m = "Gönderiliyor...";
+  else m = durum.s == 1 ? "Sıra sende 🐏" : "Keçi düşünüyor 🐐";
+  $("durum").textContent = m;
+}
+async function hamle(i) {
+  gonderiliyor = true; durum.t = durum.t.slice(0, i) + "K" + durum.t.slice(i + 1); ciz();
+  try { await gonder(String(i + 1)); } catch (e) { alert("Gönderilemedi, internetini kontrol et."); }
+  setTimeout(() => { if (gonderiliyor) { gonderiliyor = false; ciz(); } }, 15000);
+}
+function mesaj(ev) {
+  let m; try { m = JSON.parse(ev.data); } catch { return; }
+  if (m.event !== "message") return;
+  const v = {}; (m.tags || []).forEach(t => { const i = t.indexOf("-"); if (i > 0) v[t.slice(0, i)] = t.slice(i + 1); });
+  if (!v.t) return;
+  durum = { t: v.t, s: +v.s, r: +v.r, a: +v.a, n: +v.n };
+  gonderiliyor = false; ciz();
+}
+function baglan() {
+  if (kaynak) kaynak.close();
+  kaynak = new EventSource("https://ntfy.sh/" + encodeURIComponent(kanal + "-oyun") + "/sse?since=12h");
+  kaynak.onmessage = mesaj;
+  kaynak.onerror = () => { $("durum").textContent = "Bağlantı bekleniyor..."; };
+}
+function goster() {
+  $("kurulum").hidden = !!kanal; $("oyun").hidden = !kanal;
+  if (kanal) { ciz(); baglan(); }
+}
+$("kaydet").onclick = () => { const k = $("kanalGir").value.trim(); if (!k) return; kanal = k; localStorage.setItem("kediKanal", k); goster(); };
+$("yeni").onclick = () => { gonder("oyun"); $("durum").textContent = "Saate gönderildi..."; };
+$("kapat").onclick = () => { gonder("oyun kapat"); };
+$("degistir").onclick = e => { e.preventDefault(); localStorage.removeItem("kediKanal"); kanal = ""; if (kaynak) kaynak.close(); goster(); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden && kanal) baglan(); });
+goster();
+</script>
+</body>
+</html>

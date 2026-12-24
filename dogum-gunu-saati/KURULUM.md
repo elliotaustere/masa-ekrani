@@ -16,11 +16,11 @@ Ekranda **Wi-Fi kurulumu** yazar. Altında kurulum ağının adı (**Kedili-Saat
 
 ### iPhone hotspot'una bağlayacaksan
 iPhone, hotspot açıkken başka bir Wi-Fi ağına bağlanamaz. Bu yüzden kurulumu **bilgisayardan** yap:
-1. iPhone'da **Ayarlar > Genel > Hakkında > Ad** kısmından telefonun adını Türkçe harf ve kesme işareti olmadan sade bir ada çevir, örneğin `BekirTel`. Hotspot'un adı bu olur.
+1. iPhone'da **Ayarlar > Genel > Hakkında > Ad** kısmından telefonun adını Türkçe harf ve kesme işareti olmadan sade bir ada çevir, örneğin `KediTel`. Hotspot'un adı bu olur.
 2. **Ayarlar > Kişisel Erişim Noktası**'nı aç. **Uyumluluğu Artır** seçeneğini de aç, çünkü ekran sadece 2,4 GHz ağı görür. Şifreyi not et. Bu ekranı açık bırak.
 3. Bilgisayarı Wi-Fi'den **Kedili-Saat** ağına bağla, şifre olarak ekrandaki 8 haneli sayıyı yaz.
 4. Kurulum sayfası kendiliğinden açılmazsa tarayıcıda `192.168.4.1` adresine git.
-5. **Configure WiFi**'ye bas. Listede `BekirTel` görünüyorsa seç, görünmüyorsa adını elle yaz. Altına hotspot şifresini yaz.
+5. **Configure WiFi**'ye bas. Listede `KediTel` görünüyorsa seç, görünmüyorsa adını elle yaz. Altına hotspot şifresini yaz.
 
 ### Ev Wi-Fi'sine bağlayacaksan
 Telefonu ya da bilgisayarı **Kedili-Saat** ağına ekrandaki şifreyle bağla, **Configure WiFi**'ye bas, ağı seç ve şifresini yaz.
@@ -57,11 +57,27 @@ GM 5 için kurduğun **Masaya Ekle** kestirmesinin kopyasını yap:
 | `yardım` | Bu liste kedinin getirdiği mektupla gelir |
 | `güncelle` | Saat en yeni sürümü internetten indirir |
 | `dokunma` | Dokunma ayar ekranını açar (üç pembe artıya sırayla bas) |
+| `keçi` ya da 🐐 | Beyaz keçi kediye misafir gelir |
+| `oyun` | Koç ve Keçi (tic tac toe) başlar, ilk hamle senin |
+| `1` … `9` | Oyunda koçunu o kareye koyar (üst sıra 1 2 3, orta 4 5 6, alt 7 8 9) |
+| `oyun kapat` | Oyunu kapatır |
+| `doğum: 04.01` | Doğum günü tarihini değiştirir |
+| `isim: Gigimi` | Doğum günü yazısındaki adı değiştirir |
 
 Kalp, kelebek ve yazılar dokunana kadar ekranda kalır.
 
+## Koç ve Keçi oyunu
+- Sen turuncu koçsun, arkadaşın beyaz keçi.
+- iPhone'unda oyun sayfasını aç: `https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/oyun/`. İlk açılışta posta kutusu (kanal) adını bir kez yaz, telefonda saklanır. Paylaş > Ana Ekrana Ekle ile uygulama gibi kullanabilirsin.
+- Sayfada tahtayı canlı görürsün, sıra sendeyken boş kareye dokunursun. Kestirmeden `oyun` ve `1`-`9` göndermek de olur.
+- Arkadaşın sahnenin sağ üstündeki küçük pembe # simgesine dokunarak oyun başlatabilir, kareye dokunarak oynar.
+- İstersen ntfy uygulamasında `KANALADI-oyun` kanalına abone ol. Keçi oynayınca telefonuna bildirim gelir.
+- 30 dakika hamle olmazsa oyun kendiliğinden kapanır.
+
 ## Ekranda kendiliğinden olanlar
 - Gündüz güneş, akşam gün batımı, gece ay (gerçek evresiyle) ve yıldızlar. Hava durumuna göre bulut, yağmur, kar.
+- Pembe sakura ağacı yaprak döker. Kulübenin pencerelerinde ışıklar yanıp söner, arada pencereden bir karartı geçer.
+- Beyaz keçi günde 2-3 kez kediye uğrar, doğum gününde şapkasıyla mutlaka gelir. Ona dokununca kalpler çıkar.
 - Kedi gezer, geceleri evinin önünde uyur. Acıkınca balık, sevilmek isteyince kalp balonu çıkarır.
 - **Mama kabına** dokununca yemek yer, sonra su içer. **Kediye** dokununca sevilir. **Kakaya** dokununca temizlenir.
 - Geceleri yıldız kayar, bazıları yere düşer. Yere düşen yıldıza dokununca patlar.
