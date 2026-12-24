@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 8
+#define SURUM 9
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -616,31 +616,35 @@ std::vector<Yaprak> yapraklar;
 static void dal(uint16_t c, int x0, int y0, float dx, float dy, int n) { for (int i = 0; i < n; i++) p(c, x0 + lroundf(dx * i), y0 + lroundf(dy * i), 2, 1); }
 
 static void sakuraCiz(const Evre& e, int zemin) {
+  // Ağaç büyütüldü (24.12): taç saatin sol alt köşesine azıcık değer
+  const float S = 1.75f;
   bool gece = e.ad == GECE || e.ad == AKSAM;
   const int AG = AGAC_X;
   uint16_t gov = gece ? R(0x3a2418) : R(0x5a3424), gov2 = gece ? R(0x2a1a12) : R(0x432618);
-  for (int y = 0; y < 14; y++) { int x = AG + lroundf(sinf(y * 0.35f) * 0.8f); p(gov, x, zemin - 1 - y, 3, 1); p(gov2, x, zemin - 1 - y); }
-  p(gov, AG - 1, zemin - 1, 5, 1); p(gov2, AG - 2, zemin - 1);
-  dal(gov, AG, zemin - 12, -1, -0.6f, 9); dal(gov, AG + 2, zemin - 13, 1, -0.55f, 10); dal(gov, AG + 1, zemin - 14, 0.2f, -1, 8);
-  dal(gov, AG - 5, zemin - 15, -1.2f, 0.2f, 6); dal(gov, AG + 8, zemin - 17, 1.2f, 0.35f, 6);
+  int govH = lroundf(14 * S);
+  for (int y = 0; y < govH; y++) { int x = AG - 1 + lroundf(sinf(y * 0.22f) * 1.2f); p(gov, x, zemin - 1 - y, 4, 1); p(gov2, x, zemin - 1 - y); }
+  p(gov, AG - 3, zemin - 1, 8, 1); p(gov, AG - 2, zemin - 2, 6, 1); p(gov2, AG - 4, zemin - 1);
+  auto dalS = [&](float x0, float y0, float dx, float dy, int n) { for (int i = 0; i < lroundf(n * S); i++) p(gov, AG + lroundf(x0 * S + dx * i), zemin - lroundf(y0 * S) + lroundf(dy * i), 2, 2); };
+  dalS(0, 12, -1, -0.6f, 9); dalS(1, 13, 1, -0.55f, 10); dalS(0.5f, 14, 0.2f, -1, 8);
+  dalS(-5, 15, -1.2f, 0.2f, 6); dalS(8, 17, 1.2f, 0.35f, 6);
   uint16_t c1 = gece ? R(0x8a4a6e) : R(0xf7a8c8), c2 = gece ? R(0xa85a85) : R(0xffc6dc), c3 = gece ? R(0x6a3555) : R(0xe07aa6), c4 = gece ? R(0xc78aa8) : R(0xfff0f6);
   for (int i = 0; i < 9; i++) {
-    int cx = AG + TACLAR[i][0], cy = zemin + TACLAR[i][1], r = TACLAR[i][2];
+    int cx = AG + lroundf(TACLAR[i][0] * S), cy = zemin + lroundf(TACLAR[i][1] * S), r = lroundf(TACLAR[i][2] * S);
     for (int y = -r; y <= r; y++) for (int x = -r - 1; x <= r + 1; x++) {
       float d = (float)(x * x) / ((r + 1) * (r + 1)) + (float)(y * y) / (r * r);
       if (d > 1) continue;
       float n = rastgele(i * 97 + x * 13 + y * 7 + 500);
-      if (d > 0.75f && n < 0.45f) continue;
+      if (d > 0.8f && n < 0.45f) continue;
       p(y > r * 0.3f ? (n < 0.5f ? c3 : c1) : (n < 0.3f ? c2 : c1), cx + x, cy + y);
     }
-    p(c4, cx - 1, cy - r + 1); if (r > 4) p(c4, cx + 2, cy - r + 2);
+    p(c4, cx - 2, cy - r + 2); p(c4, cx - 1, cy - r + 2); if (r > 6) { p(c4, cx + 3, cy - r + 3); p(c4, cx + 3, cy - r + 4); }
   }
-  for (int i = 0; i < 14; i++) p(i % 3 ? c1 : c2, AG - 14 + (int)(rastgele(i + 40) * 36), zemin + (i % 2));   // yerde biriken yapraklar
+  for (int i = 0; i < 20; i++) p(i % 3 ? c1 : c2, AG - 22 + (int)(rastgele(i + 40) * 60), zemin + (i % 2));   // yerde biriken yapraklar
   // süzülerek düşen yapraklar
-  if (yapraklar.size() < 9 && rastgeleF() < 0.18f) {
+  if (yapraklar.size() < 12 && rastgeleF() < 0.22f) {
     int t = (int)(rastgeleF() * 9) % 9;
     uint16_t renk[] = {R(0xf7a8c8), R(0xffc6dc), R(0xffe0ec)};
-    yapraklar.push_back({AG + TACLAR[t][0] + (rastgeleF() * 2 - 1) * TACLAR[t][2], (float)zemin + TACLAR[t][1] + rastgeleF() * TACLAR[t][2],
+    yapraklar.push_back({AG + TACLAR[t][0] * S + (rastgeleF() * 2 - 1) * TACLAR[t][2] * S, zemin + TACLAR[t][1] * S + rastgeleF() * TACLAR[t][2] * S,
                          0.15f + rastgeleF() * 0.25f, rastgeleF() * 6, renk[(int)(rastgeleF() * 3) % 3]});
   }
   for (int i = (int)yapraklar.size() - 1; i >= 0; i--) {
@@ -732,7 +736,6 @@ static void evCiz(const Evre& e, int zemin) {
 Kutu vOyun{0};
 static void oyunSimgesi() {
   int x = W - 12, y = 1; uint16_t c = R(0xff7eb6);
-  p(R(0xffffff), x - 1, y - 1, 9, 9);
   p(c, x + 2, y, 1, 7); p(c, x + 4, y, 1, 7); p(c, x, y + 2, 7, 1); p(c, x, y + 4, 7, 1);
   vOyun = {x - 1, y - 1, 9, 9, 0};
 }
@@ -787,10 +790,6 @@ static void sahneCiz() {
     }
   }
 
-  // Saat doğrudan gökyüzüne
-  uint16_t golge = rgb565(r8(e.ust) * 0.4f, g8(e.ust) * 0.4f, b8(e.ust) * 0.45f);
-  saatRakamlari(golge);
-  seritRenk[1] = R(0xffffff); seritRenk[2] = R(0xffd75e); seritRenk[3] = golge;
 
   for (int dx = 0; dx < W; dx++) {
     int d1 = (int)lroundf(14 + sinf(dx * 0.11f) * 5 + sinf(dx * 0.037f + 1) * 4);
@@ -806,6 +805,11 @@ static void sahneCiz() {
   sakuraCiz(e, zemin);
   int ev = EV_X;
   evCiz(e, zemin);
+
+  // Saat doğrudan gökyüzüne; ağaç köşesine değerse rakamlar üstte kalır
+  uint16_t golge = rgb565(r8(e.ust) * 0.4f, g8(e.ust) * 0.4f, b8(e.ust) * 0.45f);
+  saatRakamlari(golge);
+  seritRenk[1] = R(0xffffff); seritRenk[2] = R(0xffd75e); seritRenk[3] = golge;
 
   dusenYildizCiz(zemin);
   sanalKedi(e, hv, zemin, ag, ev);
