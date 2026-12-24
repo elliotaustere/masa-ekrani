@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 4
+#define SURUM 5
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -44,12 +44,15 @@ const char* KURULUM_AGI = "Kedili-Saat";
 #define T_CLK 25
 #define T_CS 33
 #define ARKA_ISIK 21
-const int DOKUN_X0 = 200, DOKUN_X1 = 3700, DOKUN_Y0 = 240, DOKUN_Y1 = 3800;
+// Dokunma ayarı: ekranda x=20/300 ve y=20/220 noktalarındaki ham değerler (cihazda ayarlanıp saklanır)
+int dkTakas = 0;                         // 1: ham x/y eksenleri yer değiştirmiş
+float dkX0 = 419, dkX1 = 3481, dkY0 = 537, dkY1 = 3503;
+bool dokunmaAyariIstendi = false;
 
 TFT_eSPI tft;
 U8g2_for_TFT_eSPI u8f;
 SPIClass dokunSPI(VSPI);
-XPT2046_Touchscreen dokun(T_CS, T_IRQ);
+XPT2046_Touchscreen dokun(T_CS);   // IRQ kullanmadan sürekli okur (daha güvenilir)
 Preferences ayar;   // ana görev (core 1)
 Preferences agAyar; // ağ görevi (core 0)
 
@@ -310,7 +313,11 @@ std::vector<Parca> kalpler, pirilti, patlamalar;
 uint32_t kare = 0;
 
 struct Kutu { int x, y, w, h, i; };
-static bool icinde(const Kutu& v, int x, int y) { return v.w > 0 && x >= v.x && x <= v.x + v.w && y >= v.y && y <= v.y + v.h; }
+const int DOKUNMA_PAYI = 4;   // küçük hedeflere her yönden 4 piksel (ekranda 12 px) pay
+static bool icinde(const Kutu& v, int x, int y) {
+  const int m = DOKUNMA_PAYI;
+  return v.w > 0 && x >= v.x - m && x <= v.x + v.w + m && y >= v.y - m && y <= v.y + v.h + m;
+}
 Kutu vKap{0}, vKedi{0}, vMektup{0};
 std::vector<Kutu> vKakalar, vYildizlar;
 
@@ -924,6 +931,7 @@ const char* YARDIM =
   "luck · günaydın · iyi geceler\n"
   "yaz: ...  istediğin piksel yazı\n"
   "güncelle  yeni sürümü yükler\n"
+  "dokunma  dokunma ayar ekranı\n"
   "yardım  bu liste";
 
 static void mektupGeldi(const String& metin, time_t zaman) {
@@ -970,6 +978,7 @@ static void mesajIsle(const Gelen& g) {
   if (k == "günaydın" || k == "gunaydin" || k == "günaydın!") { if (taze) pikselYazi("GÜNAYDIN!", &YT_SABAH); return; }
   if (k == "iyi geceler" || k == "iyi geceler!") { if (taze) pikselYazi("İYİ GECELER!", &YT_GECE); return; }
   if (basliyor(t, "yaz", kalan)) { if (taze) pikselYazi(kalan.substring(0, 60), &YT_PEMBE); return; }
+  if (k == "dokunma" || k == "dokunma ayarı" || k == "dokunma ayari" || k == "ayar") { if (taze) dokunmaAyariIstendi = true; return; }
   if (k == "kelebek" || t == "🦋") { if (taze) kaplamaAc(KP_KELEBEK); return; }
   if (k == "kalp" || t == "❤️" || t == "❤" || t == "<3" || t == "💖" || t == "💕") { if (taze) kaplamaAc(KP_KALP); return; }
   // İleride: arkadaşının kestirmesinden "foto:" ve "not:" (yer ayrıldı)
@@ -977,12 +986,102 @@ static void mesajIsle(const Gelen& g) {
 }
 
 // ===================== DOKUNMA =====================
+static void hamdanEkrana(int rx, int ry, int& x, int& y) {
+  float a = dkTakas ? ry : rx, b = dkTakas ? rx : ry;
+  x = constrain((int)lroundf(20 + (a - dkX0) * 280.0f / (dkX1 - dkX0)), 0, 319);
+  y = constrain((int)lroundf(20 + (b - dkY0) * 200.0f / (dkY1 - dkY0)), 0, 239);
+}
+
 static bool dokunmaOku(int& x, int& y) {
   if (!dokun.touched()) return false;
   TS_Point pt = dokun.getPoint();
-  x = constrain(map(pt.x, DOKUN_X0, DOKUN_X1, 0, 320), 0, 319);
-  y = constrain(map(pt.y, DOKUN_Y0, DOKUN_Y1, 0, 240), 0, 239);
+  hamdanEkrana(pt.x, pt.y, x, y);
   return true;
+}
+
+static void dokunmaYukle() {
+  if (!ayar.isKey("dkX0")) return;
+  dkTakas = ayar.getInt("dkTakas", 0);
+  dkX0 = ayar.getFloat("dkX0", dkX0); dkX1 = ayar.getFloat("dkX1", dkX1);
+  dkY0 = ayar.getFloat("dkY0", dkY0); dkY1 = ayar.getFloat("dkY1", dkY1);
+}
+
+static void ayarYazi(const char* s, int y, uint16_t renk, const uint8_t* font = u8g2_font_helvB12_te) {
+  u8f.setFontMode(1); u8f.setFont(font); u8f.setForegroundColor(renk);
+  u8f.drawUTF8((320 - u8f.getUTF8Width(s)) / 2, y, s);
+}
+
+// Bir hedefe basılmasını bekler, basılı kaldığı sürece ham değerlerin ortalamasını alır
+static bool hedefOku(int hx, int hy, int& rx, int& ry, unsigned long bekle) {
+  tft.fillRect(0, 0, 320, 240, BG);
+  ayarYazi("Dokunma ayarı", 100, R(0xffb3d9));
+  ayarYazi("Pembe artının ortasına bas", 125, SOLUK, u8g2_font_helvR12_te);
+  uint16_t pembe = R(0xff7eb6);
+  tft.drawFastHLine(hx - 12, hy, 25, pembe); tft.drawFastVLine(hx, hy - 12, 25, pembe);
+  tft.drawCircle(hx, hy, 6, pembe);
+  unsigned long bas = millis();
+  while (dokun.touched()) delay(10);                 // önceki basış bitsin
+  unsigned long sonGoster = 0;
+  pinMode(T_IRQ, INPUT);
+  while (!dokun.touched()) {
+    if (millis() - bas > bekle) return false;
+    if (millis() - sonGoster > 300) {          // teşhis: dokunma yongasının ham değerleri
+      sonGoster = millis();
+      TS_Point p = dokun.getPoint();
+      char t[64]; snprintf(t, sizeof t, "ham x:%d y:%d z:%d  irq:%d  (%lu sn)", p.x, p.y, p.z, digitalRead(T_IRQ), (bekle - (millis() - bas)) / 1000);
+      tft.fillRect(0, 200, 320, 16, BG);
+      ayarYazi(t, 212, R(0x5a5f6b), u8g2_font_helvR08_te);
+    }
+    delay(10);
+  }
+  long sx = 0, sy = 0; int n = 0;
+  delay(60);
+  while (dokun.touched()) {
+    TS_Point p = dokun.getPoint();
+    if (n < 40) { sx += p.x; sy += p.y; n++; }
+    delay(15);
+  }
+  if (n == 0) return hedefOku(hx, hy, rx, ry, bekle);
+  rx = sx / n; ry = sy / n;
+  tft.fillCircle(hx, hy, 6, R(0x7bd88f));
+  delay(300);
+  return true;
+}
+
+static void dokunmaAyari() {
+  int ax, ay, bx, by, cx, cy;   // sol üst, sağ üst, sol alt
+  bool ok = hedefOku(20, 20, ax, ay, 30000);
+  if (ok) ok = hedefOku(300, 20, bx, by, 30000) && hedefOku(20, 220, cx, cy, 30000);
+  if (!ok) {
+    tft.fillRect(0, 0, 320, 240, BG);
+    ayarYazi("Dokunma algılanmadı", 110, R(0xe0685a));
+    ayarYazi("Eski ayar kullanılıyor", 135, SOLUK, u8g2_font_helvR12_te);
+    delay(4000);
+    return;
+  }
+  // Sol üst -> sağ üst yönünde hangi ham eksen daha çok değişti? O ekranın x eksenidir.
+  int takas = abs(by - ay) > abs(bx - ax) ? 1 : 0;
+  float x0 = takas ? ay : ax, x1 = takas ? by : bx;
+  float y0 = takas ? ax : ay, y1 = takas ? cx : cy;
+  if (fabsf(x1 - x0) < 300 || fabsf(y1 - y0) < 300) {
+    tft.fillRect(0, 0, 320, 240, BG);
+    ayarYazi("Ayar olmadı, tekrar dene", 120, R(0xe0685a));
+    delay(2500);
+    return dokunmaAyari();
+  }
+  dkTakas = takas; dkX0 = x0; dkX1 = x1; dkY0 = y0; dkY1 = y1;
+  ayar.putInt("dkTakas", dkTakas);
+  ayar.putFloat("dkX0", dkX0); ayar.putFloat("dkX1", dkX1); ayar.putFloat("dkY0", dkY0); ayar.putFloat("dkY1", dkY1);
+  // Deneme: dokunduğun yerde nokta çıkar
+  tft.fillRect(0, 0, 320, 240, BG);
+  ayarYazi("Tamam! Şimdi dene:", 100, R(0x7bd88f));
+  ayarYazi("dokunduğun yerde nokta çıkmalı", 125, SOLUK, u8g2_font_helvR12_te);
+  unsigned long bas = millis();
+  while (millis() - bas < 10000) {
+    int x, y;
+    if (dokunmaOku(x, y)) tft.fillCircle(x, y, 3, R(0xff7eb6));
+    delay(15);
+  }
 }
 
 static void sahneDokun(int sx, int sy) {
@@ -1046,6 +1145,7 @@ void setup() {
   kanal = ayar.getString("kanal", ""); isim = ayar.getString("isim", "");
   dogum = ayar.getString("dogum", ""); konum = ayar.getString("konum", "41.01,28.98");
   durumYukle();
+  dokunmaYukle();
   kediX = ayar.getFloat("kediX", 20);
   apSifre = ayar.getString("apSifre", "");
   if (apSifre.length() != 8) {
@@ -1093,6 +1193,8 @@ void setup() {
   kilit = xSemaphoreCreateMutex();
   xTaskCreatePinnedToCore(agGorevi, "ag", 12288, nullptr, 1, nullptr, 0);
 
+  if (!ayar.isKey("dkX0")) dokunmaAyari();   // ilk açılışta bir kez dokunma ayarı
+
   tft.fillScreen(BG);
   tft.drawRect(0, SAHNE_Y - 1, 320, 240 - SAHNE_Y + 1, CERCEVE);
   ustKisimCiz(true);
@@ -1126,6 +1228,13 @@ void loop() {
   if (guncellemeSonuc) {
     pikselYazi(guncellemeSonuc == 1 ? "ZATEN EN YENİ SÜRÜM" : "GÜNCELLEME OLMADI", &YT_PEMBE);
     guncellemeSonuc = 0;
+  }
+
+  if (dokunmaAyariIstendi) {
+    dokunmaAyariIstendi = false;
+    analogWrite(ARKA_ISIK, 255); sonParlaklik = 255;
+    dokunmaAyari(); anaEkranaDon(); basiliydi = true;
+    return;
   }
 
   // Doğum günü: sabah 8'den sonra bir kez

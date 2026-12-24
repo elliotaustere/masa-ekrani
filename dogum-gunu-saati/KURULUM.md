@@ -56,6 +56,7 @@ GM 5 için kurduğun **Masaya Ekle** kestirmesinin kopyasını yap:
 | `mektup: ...` ya da herhangi bir yazı | Kedi zarfı ağzında getirir, dokununca mektup açılır |
 | `yardım` | Bu liste kedinin getirdiği mektupla gelir |
 | `güncelle` | Saat en yeni sürümü internetten indirir |
+| `dokunma` | Dokunma ayar ekranını açar (üç pembe artıya sırayla bas) |
 
 Kalp, kelebek ve yazılar dokunana kadar ekranda kalır.
 
@@ -71,7 +72,7 @@ Kalp, kelebek ve yazılar dokunana kadar ekranda kalır.
 Ekranı fişe takarken parmağınla ekrana **basılı tut**. Wi-Fi ayarı sıfırlanır ve kurulum ekranı açılır. Arkadaşının Wi-Fi'sini seçmen yeterli (kurulum ağının şifresi yine ekranda yazar), kanal adı ve diğer bilgiler hatırlanır.
 
 ## Sorun giderme
-- **Dokunduğun yer kaçık algılanıyorsa** ya da **görüntü ters/bembeyazsa** Claude'a yaz, ayarı düzeltip `güncelle` ile gönderir.
+- **Dokunduğun yer kaçık algılanıyorsa** iPhone'dan `dokunma` gönder ve ayarı yeniden yap. **Görüntü ters/bembeyazsa** ya da **görüntü ters/bembeyazsa** Claude'a yaz, ayarı düzeltip `güncelle` ile gönderir.
 - **Mesaj gelmiyorsa:** Kestirmedeki kanal adı ile kurulumda yazdığın ad birebir aynı mı bak. Sağ üstte kırmızı nokta varsa saat internete bağlı değil.
 - **`güncelle` sonrası "GÜNCELLEME OLMADI" yazıyorsa** internet bağlantısını kontrol et, biraz sonra tekrar dene.
 
