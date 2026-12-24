@@ -5,7 +5,7 @@
 # Yeni sürümde KediSaat.ino içindeki SURUM sayısını bir artır.
 set -e
 cd "$(dirname "$0")"
-arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --output-dir /tmp/kedibuild KediSaat
+arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --build-property "tools.ctags.path=/tmp/fakectags" --output-dir /tmp/kedibuild KediSaat
 cp /tmp/kedibuild/KediSaat.ino.bin firmware/KediSaat.bin
 cp /tmp/kedibuild/KediSaat.ino.bootloader.bin firmware/bootloader.bin
 cp /tmp/kedibuild/KediSaat.ino.partitions.bin firmware/partitions.bin
