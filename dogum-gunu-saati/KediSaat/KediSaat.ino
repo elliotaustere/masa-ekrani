@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 2
+#define SURUM 3
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -1007,7 +1007,7 @@ static void sahneDokun(int sx, int sy) {
 }
 
 // ===================== KURULUM =====================
-static void kurulumEkrani(WiFiManager*) {
+static void kurulumEkrani(WiFiManager* wmp) {
   tft.fillScreen(BG);
   u8f.setFontMode(1);
   auto orta = [](const char* s, int y, const uint8_t* f, uint16_t c) {
@@ -1020,7 +1020,17 @@ static void kurulumEkrani(WiFiManager*) {
   orta(s.c_str(), 124, u8g2_font_helvB18_te, R(0xff8fc7));
   orta("2) Açılan sayfada \"Configure WiFi\" seç,", 160, u8g2_font_helvR12_te, YAZI);
   orta("ağı ve şifresini yaz, \"Save\"e bas.", 182, u8g2_font_helvR12_te, YAZI);
-  orta("Sayfa açılmazsa tarayıcıda: 192.168.4.1", 224, u8g2_font_helvR10_te, SOLUK);
+  orta("Sayfa açılmazsa tarayıcıda: 192.168.4.1", 206, u8g2_font_helvR10_te, SOLUK);
+  // Daha önce bir ağ denendiyse neden bağlanamadığını göster (şifre gösterilmez)
+  String ag = wmp->getWiFiSSID(true);
+  if (ag.length()) {
+    uint8_t d = wmp->getLastConxResult();
+    String neden = d == WL_NO_SSID_AVAIL ? "ağ bulunamadı (2,4 GHz açık mı?)" :
+                   d == WL_CONNECT_FAILED ? "şifre yanlış olabilir" :
+                   d == WL_CONNECTION_LOST ? "bağlantı koptu" : "yanıt yok (" + String(d) + ")";
+    String m = "\"" + ag + "\": " + neden;
+    orta(m.c_str(), 230, u8g2_font_helvB10_te, R(0xe0685a));
+  }
 }
 
 void setup() {
@@ -1068,6 +1078,9 @@ void setup() {
   });
   wm.setAPCallback(kurulumEkrani);
   wm.setConfigPortalTimeout(0);
+  wm.setConnectTimeout(30);        // her denemede 30 sn bekle (hotspot geç uyanabiliyor)
+  wm.setConnectRetries(3);
+  wm.setWiFiAutoReconnect(true);
   wm.setTitle("Kedili Saat");
   wm.autoConnect(KURULUM_AGI, apSifre.c_str());
   // Kurulum sayfası kaydettiyse değerleri al
