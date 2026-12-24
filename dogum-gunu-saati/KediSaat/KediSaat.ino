@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 6
+#define SURUM 7
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -136,11 +136,21 @@ static struct tm simdi() { time_t n = time(nullptr); struct tm t; localtime_r(&n
 static void ustKisimCiz(bool tamami) {
   struct tm t = simdi();
   if (!saatHazir()) {
-    if (tamami) {
+    // Kartta pilli saat yok: internet gelene kadar yanlış saat göstermek yerine bekleme yazısı
+    static int sonDurum = -1;
+    int durum = WiFi.status() == WL_CONNECTED ? 1 : 0;
+    if (tamami || durum != sonDurum) {
+      sonDurum = durum;
       tft.fillRect(0, 0, 320, SAHNE_Y, BG);
+      u8f.setFontMode(1);
       u8f.setFont(u8g2_font_helvR14_te); u8f.setForegroundColor(SOLUK);
-      const char* s = "Saat ayarlanıyor...";
-      u8f.drawUTF8((320 - u8f.getUTF8Width(s)) / 2, 50, s);
+      const char* s = durum ? "Saat ayarlanıyor..." : "İnternet bekleniyor...";
+      u8f.drawUTF8((320 - u8f.getUTF8Width(s)) / 2, 45, s);
+      if (!durum) {
+        u8f.setFont(u8g2_font_helvR10_te);
+        const char* s2 = "Wi-Fi değiştiyse: ekrana basılı tutup fişe tak";
+        u8f.drawUTF8((320 - u8f.getUTF8Width(s2)) / 2, 72, s2);
+      }
     }
     return;
   }
@@ -904,7 +914,11 @@ static void agGorevi(void*) {
   String sonId = agAyar.getString("ntfyId", "");
   unsigned long sonNtfy = 0, sonHava = 0;
   for (;;) {
-    if (WiFi.status() != WL_CONNECTED) { WiFi.reconnect(); vTaskDelay(pdMS_TO_TICKS(5000)); continue; }
+    if (WiFi.status() != WL_CONNECTED) {
+      static unsigned long sonDeneme = 0;
+      if (millis() - sonDeneme > 20000) { sonDeneme = millis(); WiFi.disconnect(false); WiFi.begin(); }   // 20 sn'de bir yeniden dene
+      vTaskDelay(pdMS_TO_TICKS(1000)); continue;
+    }
     // Sertifika doğrulaması için saatin ayarlı olması gerekir
     if (!saatHazir()) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     if (guncellemeIstendi) {
@@ -1167,7 +1181,8 @@ void setup() {
 
   WiFiManager wm;
   delay(300);
-  if (dokun.touched()) { wm.resetSettings(); }   // açılışta ekrana basılı tutarsan Wi-Fi ayarı sıfırlanır
+  bool sifirla = dokun.touched();
+  if (sifirla) { wm.resetSettings(); }   // açılışta ekrana basılı tutarsan Wi-Fi ayarı sıfırlanır
   WiFiManagerParameter pKanal("kanal", "Posta kutusu (ntfy kanal adı)", kanal.c_str(), 64);
   WiFiManagerParameter pIsim("isim", "Arkadaşının adı", isim.c_str(), 32);
   WiFiManagerParameter pDogum("dogum", "Doğum günü (GG.AA, örn 15.01)", dogum.c_str(), 6);
@@ -1185,7 +1200,14 @@ void setup() {
   wm.setWiFiAutoReconnect(false);  // kurulum ağı açıkken arka planda ağ aramasın (kurulum ağını bozuyor)
   wm.setCleanConnect(true);
   wm.setTitle("Kedili Saat");
-  wm.autoConnect(KURULUM_AGI, apSifre.c_str());
+  WiFi.mode(WIFI_STA);
+  if (!sifirla && wm.getWiFiIsSaved()) {
+    // Kayıtlı ağ var: beklemeden kedili sahneyi aç, ağ arka planda aranır (hotspot kapalıysa da saat çalışır)
+    WiFi.setAutoReconnect(true);
+    WiFi.begin();
+  } else {
+    wm.autoConnect(KURULUM_AGI, apSifre.c_str());   // kayıtlı ağ yoksa kurulum ekranı
+  }
   WiFi.setAutoReconnect(true);     // bağlandıktan sonra kopunca kendisi yeniden bağlansın
   // Kurulum sayfası kaydettiyse değerleri al
   if (String(pKanal.getValue()).length() && !kanal.length()) { kanal = pKanal.getValue(); ayar.putString("kanal", kanal); }
