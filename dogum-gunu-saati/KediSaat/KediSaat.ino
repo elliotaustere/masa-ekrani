@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 10
+#define SURUM 11
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -737,7 +737,7 @@ Kutu vOyun{0};
 static void oyunSimgesi() {
   int x = W - 12, y = 1; uint16_t c = R(0xff7eb6);
   p(c, x + 2, y, 1, 7); p(c, x + 4, y, 1, 7); p(c, x, y + 2, 7, 1); p(c, x, y + 4, 7, 1);
-  vOyun = {x - 1, y - 1, 9, 9, 0};
+  vOyun = {x - 4, 0, W - x + 4, 12, 0};   // köşeye kadar geniş dokunma alanı
 }
 
 // ===================== MANZARA =====================
@@ -1749,8 +1749,8 @@ void loop() {
   bool basili = dokunmaOku(dx, dy);
   if (basili && !basiliydi && ms - sonDokunma > 250) {
     sonDokunma = ms;
-    if (sonParlaklik != 255) { analogWrite(ARKA_ISIK, 255); sonParlaklik = 255; }
-    else if (kaplama == KP_MEKTUP) {
+    if (sonParlaklik != 255) { analogWrite(ARKA_ISIK, 255); sonParlaklik = 255; }   // gece kısıksa parlar, dokunuş yine işlenir
+    if (kaplama == KP_MEKTUP) {
       if (mektupFaz == 2) { mektuplar.erase(mektuplar.begin()); mektupKaydet(); anaEkranaDon(); }
     } else if (kaplama == KP_OYUN) {
       oyunDokun(dx, dy);
