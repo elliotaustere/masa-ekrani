@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 3
+#define SURUM 4
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -1080,9 +1080,11 @@ void setup() {
   wm.setConfigPortalTimeout(0);
   wm.setConnectTimeout(30);        // her denemede 30 sn bekle (hotspot geç uyanabiliyor)
   wm.setConnectRetries(3);
-  wm.setWiFiAutoReconnect(true);
+  wm.setWiFiAutoReconnect(false);  // kurulum ağı açıkken arka planda ağ aramasın (kurulum ağını bozuyor)
+  wm.setCleanConnect(true);
   wm.setTitle("Kedili Saat");
   wm.autoConnect(KURULUM_AGI, apSifre.c_str());
+  WiFi.setAutoReconnect(true);     // bağlandıktan sonra kopunca kendisi yeniden bağlansın
   // Kurulum sayfası kaydettiyse değerleri al
   if (String(pKanal.getValue()).length() && !kanal.length()) { kanal = pKanal.getValue(); ayar.putString("kanal", kanal); }
 
