@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 12
+#define SURUM 13
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -44,6 +44,10 @@ const char* KURULUM_AGI = "Kedili-Saat";
 #define T_CLK 25
 #define T_CS 33
 #define ARKA_ISIK 21
+// Kartın arkasındaki RGB LED (CYD): kırmızı 4, yeşil 16, mavi 17; LOW'da yanar
+#define LED_K 4
+#define LED_Y 16
+#define LED_M 17
 // Dokunma ayarı: ekranda x=20/300 ve y=20/220 noktalarındaki ham değerler (cihazda ayarlanıp saklanır)
 int dkTakas = 0;                         // 1: ham x/y eksenleri yer değiştirmiş
 float dkX0 = 419, dkX1 = 3481, dkY0 = 537, dkY1 = 3503;
@@ -1254,6 +1258,7 @@ const char* YARDIM =
   "dokunma  dokunma ayar ekranı\n"
   "oyun · 1-9  tic tac toe (sen koç)\n"
   "keçi  keçiyi çağırır\n"
+  "ışık  arkadaki ışığı dener\n"
   "doğum: 04.01 · isim: ...  ayarlar\n"
   "yardım  bu liste";
 
@@ -1415,11 +1420,41 @@ static void oyunDokun(int sx, int sy) {
 }
 
 
+
+// ===================== BİLDİRİM IŞIĞI =====================
+// Bir şey gelince arkadaki LED yumuşakça "nefes alır"; dokununca söner.
+// Kalp: kırmızı, kelebek: pembe, diğer mesajlar (mektup, yazı, oyun...): mavi. "ışık" üçünü sırayla dener.
+// İleride renkli kabloyla bir WS2812B şerit eklenirse yalnızca ledYak() değişir.
+enum LedRenk { LED_YOK, LED_KIRMIZI, LED_PEMBE, LED_MAVI, LED_DENEME };
+LedRenk ledBildirim = LED_YOK;
+static void ledYak(uint8_t r, uint8_t g, uint8_t b) {
+  analogWrite(LED_K, 255 - r); analogWrite(LED_Y, 255 - g); analogWrite(LED_M, 255 - b);
+}
+static void ledGuncelle(bool gece) {
+  static unsigned long son = 0;
+  static bool sonuk = false;
+  if (!ledBildirim) { if (!sonuk) { ledYak(0, 0, 0); sonuk = true; } return; }
+  if (millis() - son < 25) return;
+  son = millis(); sonuk = false;
+  float f = (1 - cosf(2 * PI * (millis() % 3200) / 3200.0f)) / 2;   // 3,2 sn'lik nefes
+  float m = (gece ? 0.3f : 1.0f) * f;
+  LedRenk r = ledBildirim == LED_DENEME ? (LedRenk)(LED_KIRMIZI + (millis() / 3200) % 3) : ledBildirim;
+  if (r == LED_KIRMIZI) ledYak(255 * m, 0, 0);
+  else if (r == LED_PEMBE) ledYak(255 * m, 18 * m, 70 * m);
+  else ledYak(0, 40 * m, 255 * m);
+}
+
 static void mesajIsle(const Gelen& g) {
   String t = g.metin; t.trim();
   if (!t.length()) return;
   bool taze = !g.zaman || time(nullptr) - g.zaman < 120;
   String k = kucuk(t), kalan;
+  if (k == "ışık" || k == "isik" || k == "işık" || k == "led") { if (taze) ledBildirim = LED_DENEME; return; }
+  if (taze && k != "güncelle" && k != "guncelle" && k != "yenile" && k != "dokunma") {   // her yeni mesajda ışık
+    bool kalp = k == "kalp" || t == "❤️" || t == "❤" || t == "<3" || t == "💖" || t == "💕";
+    bool kelebek = k == "kelebek" || t == "🦋";
+    ledBildirim = kalp ? LED_KIRMIZI : kelebek ? LED_PEMBE : LED_MAVI;
+  }
   if (k == "güncelle" || k == "guncelle" || k == "yenile") {
     if (taze) { pikselYazi("GÜNCELLENİYOR...", &YT_GECE); guncellemeIstendi = true; }
     return;
@@ -1614,6 +1649,7 @@ static void kurulumEkrani(WiFiManager* wmp) {
 void setup() {
   Serial.begin(115200);
   pinMode(ARKA_ISIK, OUTPUT); analogWrite(ARKA_ISIK, 255);
+  pinMode(LED_K, OUTPUT); pinMode(LED_Y, OUTPUT); pinMode(LED_M, OUTPUT); ledYak(0, 0, 0);
   tft.init(); tft.setRotation(1); tft.fillScreen(BG);
   u8f.begin(tft);
   dokunSPI.begin(T_CLK, T_MISO, T_MOSI, T_CS);
@@ -1750,6 +1786,7 @@ void loop() {
   bool basili = dokunmaOku(dx, dy);
   if (basili && !basiliydi && ms - sonDokunma > 250) {
     sonDokunma = ms;
+    ledBildirim = LED_YOK;   // dokununca bildirim ışığı söner
     if (sonParlaklik != 255) { analogWrite(ARKA_ISIK, 255); sonParlaklik = 255; }   // gece kısıksa parlar, dokunuş yine işlenir
     if (kaplama == KP_MEKTUP) {
       if (mektupFaz == 2) { mektuplar.erase(mektuplar.begin()); mektupKaydet(); anaEkranaDon(); }
@@ -1797,6 +1834,8 @@ void loop() {
     else if (kaplama == KP_YAZI) yaziCiz();
     tuvalBas(FH, 0);
   }
+
+  { struct tm lt = simdi(); ledGuncelle(saatHazir() && (lt.tm_hour >= 23 || lt.tm_hour < 7)); }
 
   // Gece 23:00 - 07:00 ekran kısılır (dokununca 1 dakika parlar)
   static unsigned long sonParlakKontrol = 0;

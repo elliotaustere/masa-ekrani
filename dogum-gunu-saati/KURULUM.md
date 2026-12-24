@@ -57,6 +57,7 @@ GM 5 için kurduğun **Masaya Ekle** kestirmesinin kopyasını yap:
 | `yardım` | Bu liste kedinin getirdiği mektupla gelir |
 | `güncelle` | Saat en yeni sürümü internetten indirir |
 | `dokunma` | Dokunma ayar ekranını açar (üç pembe artıya sırayla bas) |
+| `ışık` | Arkadaki ışık kırmızı, pembe, mavi yanıp söner (deneme) |
 | `keçi` ya da 🐐 | Beyaz keçi kediye misafir gelir |
 | `oyun` | Koç ve Keçi (tic tac toe) başlar, ilk hamle senin |
 | `1` … `9` | Oyunda koçunu o kareye koyar (üst sıra 1 2 3, orta 4 5 6, alt 7 8 9) |
@@ -79,6 +80,7 @@ Kalp, kelebek ve yazılar dokunana kadar ekranda kalır.
 ## Ekranda kendiliğinden olanlar
 - Gündüz güneş, akşam gün batımı, gece ay (gerçek evresiyle) ve yıldızlar. Hava durumuna göre bulut, yağmur, kar.
 - Pembe sakura ağacı yaprak döker. Kulübenin pencerelerinde ışıklar yanıp söner, arada pencereden bir karartı geçer.
+- Bir şey gelince kartın arkasındaki ışık yumuşakça yanıp söner: kalpte kırmızı, kelebekte pembe, diğer mesajlarda mavi. Ekrana dokununca söner. Gece daha kısık yanar.
 - Beyaz keçi günde 2-3 kez kediye uğrar, doğum gününde şapkasıyla mutlaka gelir. Ona dokununca kalpler çıkar.
 - Kedi gezer, geceleri evinin önünde uyur. Acıkınca balık, sevilmek isteyince kalp balonu çıkarır.
 - **Mama kabına** dokununca yemek yer, sonra su içer. **Kediye** dokununca sevilir. **Kakaya** dokununca temizlenir.
