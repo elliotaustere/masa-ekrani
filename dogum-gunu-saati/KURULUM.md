@@ -12,14 +12,32 @@ GM 5'teki piksel saat ve kedili manzaranın 2,8 inçlik ESP32 ekran (ESP32-2432S
 Listede kart yoksa: Windows'ta "CH340 driver" arayıp sürücüyü kur ya da başka bir kablo dene.
 
 ## 2. Wi-Fi ve ayarlar (ekranın ilk açılışında)
-1. Ekranda **Wi-Fi kurulumu** yazar. Telefonla **Kedili-Saat** adlı Wi-Fi ağına bağlan.
-2. Açılan sayfada **Configure WiFi**'ye bas, evin Wi-Fi ağını seç, şifresini yaz.
-3. Aynı sayfanın altındaki kutuları doldur:
-   - **Posta kutusu (ntfy kanal adı):** Yeni ve gizli bir ad uydur, örneğin `kedi-saat-x7k2p9`. GM 5'inkinden **farklı** olsun. Harf, rakam ve tire kullan.
-   - **Arkadaşının adı:** Doğum gününde ekranda yazar.
-   - **Doğum günü:** `GG.AA` şeklinde, örneğin `15.01`.
-   - **Hava durumu konumu:** İstanbul için olduğu gibi bırak. Başka şehirse Google Haritalar'dan enlem ve boylamı `40.18,29.06` gibi yaz.
-4. **Save**'e bas. Saat bağlanır, kedi gezmeye başlar.
+Ekranda **Wi-Fi kurulumu** yazar. Altında kurulum ağının adı (**Kedili-Saat**) ve **8 haneli şifresi** görünür. Şifre her cihazda farklıdır, sadece ekranda yazar.
+
+### iPhone hotspot'una bağlayacaksan
+iPhone, hotspot açıkken başka bir Wi-Fi ağına bağlanamaz. Bu yüzden kurulumu **bilgisayardan** yap:
+1. iPhone'da **Ayarlar > Genel > Hakkında > Ad** kısmından telefonun adını Türkçe harf ve kesme işareti olmadan sade bir ada çevir, örneğin `BekirTel`. Hotspot'un adı bu olur.
+2. **Ayarlar > Kişisel Erişim Noktası**'nı aç. **Uyumluluğu Artır** seçeneğini de aç, çünkü ekran sadece 2,4 GHz ağı görür. Şifreyi not et. Bu ekranı açık bırak.
+3. Bilgisayarı Wi-Fi'den **Kedili-Saat** ağına bağla, şifre olarak ekrandaki 8 haneli sayıyı yaz.
+4. Kurulum sayfası kendiliğinden açılmazsa tarayıcıda `192.168.4.1` adresine git.
+5. **Configure WiFi**'ye bas. Listede `BekirTel` görünüyorsa seç, görünmüyorsa adını elle yaz. Altına hotspot şifresini yaz.
+
+### Ev Wi-Fi'sine bağlayacaksan
+Telefonu ya da bilgisayarı **Kedili-Saat** ağına ekrandaki şifreyle bağla, **Configure WiFi**'ye bas, ağı seç ve şifresini yaz.
+
+### Aynı sayfadaki diğer kutular
+- **Posta kutusu (ntfy kanal adı):** Yeni ve gizli bir ad uydur, örneğin `kedi-saat-x7k2p9`. GM 5'inkinden **farklı** olsun. Harf, rakam ve tire kullan.
+- **Arkadaşının adı:** Doğum gününde ekranda yazar.
+- **Doğum günü:** `GG.AA` şeklinde, örneğin `15.01`.
+- **Hava durumu konumu:** İstanbul için olduğu gibi bırak. Başka şehirse Google Haritalar'dan enlem ve boylamı `40.18,29.06` gibi yaz.
+
+**Save**'e bas. Saat bağlanır, kedi gezmeye başlar.
+
+## Güvenlik
+- Wi-Fi şifren sadece cihazda saklanır. Program onu hiçbir yere göndermez, GitHub'da da yok.
+- Saat bağlandığı sitelerin (ntfy, GitHub, hava durumu) gerçek olduğunu sertifikayla doğrular. Sahte bir siteden güncelleme ya da mesaj almaz.
+- Kanal adını bilen herkes ekrana yazabilir. Adı kimseyle paylaşma, çok özel şeyler yazma.
+- GitHub hesabında iki adımlı doğrulamanın açık olması önemli, çünkü güncellemeler oradan gelir.
 
 ## 3. iPhone kestirmesi
 GM 5 için kurduğun **Masaya Ekle** kestirmesinin kopyasını yap:
@@ -50,7 +68,7 @@ Kalp, kelebek ve yazılar dokunana kadar ekranda kalır.
 - 23:00 ile 07:00 arası ekran kısılır.
 
 ## Hediyeyi verirken (başka eve taşıma)
-Ekranı fişe takarken parmağınla ekrana **basılı tut**. Wi-Fi ayarı sıfırlanır ve kurulum ekranı açılır. Arkadaşının Wi-Fi'sini seçmen yeterli, kanal adı ve diğer bilgiler hatırlanır.
+Ekranı fişe takarken parmağınla ekrana **basılı tut**. Wi-Fi ayarı sıfırlanır ve kurulum ekranı açılır. Arkadaşının Wi-Fi'sini seçmen yeterli (kurulum ağının şifresi yine ekranda yazar), kanal adı ve diğer bilgiler hatırlanır.
 
 ## Sorun giderme
 - **Dokunduğun yer kaçık algılanıyorsa** ya da **görüntü ters/bembeyazsa** Claude'a yaz, ayarı düzeltip `güncelle` ile gönderir.

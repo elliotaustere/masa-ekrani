@@ -30,8 +30,9 @@
 #include <XPT2046_Touchscreen.h>
 #include <vector>
 #include <time.h>
+#include "sertifikalar.h"
 
-#define SURUM 1
+#define SURUM 2
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -54,6 +55,7 @@ Preferences agAyar; // ağ görevi (core 0)
 
 // Cihazda saklanan kişisel ayarlar
 String kanal, isim, dogum, konum;
+String apSifre;   // kurulum ağının şifresi: her cihazda rastgele üretilir, ekranda gösterilir
 
 // ===================== RENK =====================
 #define R(c) (uint16_t)((((c) >> 8) & 0xF800) | (((c) >> 5) & 0x07E0) | (((c) >> 3) & 0x001F))
@@ -843,6 +845,8 @@ static bool mektupHarfYaz() {
 }
 
 // ===================== AĞ GÖREVİ (core 0) =====================
+// Her bağlantıda sunucunun sertifikası güvenilir kök listesine göre doğrulanır.
+static void guvenli(WiFiClientSecure& c) { c.setCACertBundle(SERTIFIKA_PAKETI, sizeof(SERTIFIKA_PAKETI)); }
 struct Gelen { String id, metin, baslik; time_t zaman; };
 std::vector<Gelen> gelenKutusu;
 SemaphoreHandle_t kilit;
@@ -850,7 +854,7 @@ volatile bool guncellemeIstendi = false;
 volatile int guncellemeSonuc = 0;   // 0 yok, 1 güncel, 2 hata
 
 static void ntfySorgula(String& sonId) {
-  WiFiClientSecure c; c.setInsecure();
+  WiFiClientSecure c; guvenli(c);
   HTTPClient http; http.setTimeout(10000);
   String url = "https://ntfy.sh/" + kanal + "/json?poll=1&since=" + (sonId.length() ? sonId : String("12h"));
   if (!http.begin(c, url)) return;
@@ -874,7 +878,7 @@ static void ntfySorgula(String& sonId) {
 static void havaSorgula() {
   int virgul = konum.indexOf(',');
   if (virgul < 0) return;
-  WiFiClientSecure c; c.setInsecure();
+  WiFiClientSecure c; guvenli(c);
   HTTPClient http; http.setTimeout(10000);
   String url = "https://api.open-meteo.com/v1/forecast?latitude=" + konum.substring(0, virgul) + "&longitude=" + konum.substring(virgul + 1) + "&current_weather=true";
   if (!http.begin(c, url)) return;
@@ -894,8 +898,10 @@ static void agGorevi(void*) {
   unsigned long sonNtfy = 0, sonHava = 0;
   for (;;) {
     if (WiFi.status() != WL_CONNECTED) { WiFi.reconnect(); vTaskDelay(pdMS_TO_TICKS(5000)); continue; }
+    // Sertifika doğrulaması için saatin ayarlı olması gerekir
+    if (!saatHazir()) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     if (guncellemeIstendi) {
-      WiFiClientSecure c; c.setInsecure();
+      WiFiClientSecure c; guvenli(c);
       httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
       httpUpdate.rebootOnUpdate(false);
       t_httpUpdate_return r = httpUpdate.update(c, GUNCELLEME_ADRESI);
@@ -1008,11 +1014,12 @@ static void kurulumEkrani(WiFiManager*) {
     u8f.setFont(f); u8f.setForegroundColor(c); u8f.drawUTF8((320 - u8f.getUTF8Width(s)) / 2, y, s);
   };
   orta("Wi-Fi kurulumu", 36, u8g2_font_helvB18_te, VURGU);
-  orta("1) Telefonla şu Wi-Fi ağına bağlan:", 76, u8g2_font_helvR12_te, YAZI);
-  orta(KURULUM_AGI, 104, u8g2_font_helvB14_te, R(0xff8fc7));
-  orta("2) Açılan sayfada \"Configure WiFi\" seç,", 140, u8g2_font_helvR12_te, YAZI);
-  orta("evin Wi-Fi ağını seç, şifresini yaz", 162, u8g2_font_helvR12_te, YAZI);
-  orta("ve \"Save\"e bas.", 184, u8g2_font_helvR12_te, YAZI);
+  orta("1) Telefon ya da bilgisayarla bağlan:", 70, u8g2_font_helvR12_te, YAZI);
+  orta(KURULUM_AGI, 96, u8g2_font_helvB14_te, R(0xff8fc7));
+  String s = "Şifre: " + apSifre;
+  orta(s.c_str(), 124, u8g2_font_helvB18_te, R(0xff8fc7));
+  orta("2) Açılan sayfada \"Configure WiFi\" seç,", 160, u8g2_font_helvR12_te, YAZI);
+  orta("ağı ve şifresini yaz, \"Save\"e bas.", 182, u8g2_font_helvR12_te, YAZI);
   orta("Sayfa açılmazsa tarayıcıda: 192.168.4.1", 224, u8g2_font_helvR10_te, SOLUK);
 }
 
@@ -1030,6 +1037,12 @@ void setup() {
   dogum = ayar.getString("dogum", ""); konum = ayar.getString("konum", "41.01,28.98");
   durumYukle();
   kediX = ayar.getFloat("kediX", 20);
+  apSifre = ayar.getString("apSifre", "");
+  if (apSifre.length() != 8) {
+    apSifre = "";
+    for (int i = 0; i < 8; i++) apSifre += char('0' + esp_random() % 10);
+    ayar.putString("apSifre", apSifre);
+  }
 
   // Açılış: kedi ve sürüm
   W = FW; H = FH; tuvalTemizle(BG);
@@ -1056,7 +1069,7 @@ void setup() {
   wm.setAPCallback(kurulumEkrani);
   wm.setConfigPortalTimeout(0);
   wm.setTitle("Kedili Saat");
-  wm.autoConnect(KURULUM_AGI);
+  wm.autoConnect(KURULUM_AGI, apSifre.c_str());
   // Kurulum sayfası kaydettiyse değerleri al
   if (String(pKanal.getValue()).length() && !kanal.length()) { kanal = pKanal.getValue(); ayar.putString("kanal", kanal); }
 
