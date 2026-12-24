@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 11
+#define SURUM 12
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -1218,7 +1218,8 @@ static void agGorevi(void*) {
       WiFiClientSecure c; guvenli(c);
       httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
       httpUpdate.rebootOnUpdate(false);
-      t_httpUpdate_return r = httpUpdate.update(c, GUNCELLEME_ADRESI);
+      // Adrese her seferinde farklı bir ek koy: GitHub Pages önbelleği (10 dk) eski dosyayı vermesin
+      t_httpUpdate_return r = httpUpdate.update(c, String(GUNCELLEME_ADRESI) + "?t=" + String((uint32_t)time(nullptr)));
       if (r == HTTP_UPDATE_OK) { agAyar.putInt("yeniSurum", 1); delay(500); ESP.restart(); }
       guncellemeSonuc = r == HTTP_UPDATE_NO_UPDATES ? 1 : 2;
       guncellemeIstendi = false;
