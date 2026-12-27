@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbf6f2">
+<meta name="robots" content="noindex">
+<title>Kedili Saat takip</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: #fbf6f2; color: #2b2230; font: 17px/1.45 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 420px; margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) 18px 40px; }
+  h1 { font-size: 24px; margin: 0 0 14px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  .kart { background: #fff; border: 1px solid #eadfe6; border-radius: 18px; padding: 16px; margin-bottom: 14px; }
+  .kart p { margin: 0 0 10px; }
+  .ust { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 700; }
+  .nokta { width: 14px; height: 14px; border-radius: 50%; background: #b9adb8; flex: none; }
+  .iyi .nokta { background: #2f9e5b; } .orta .nokta { background: #e0a020; } .kotu .nokta { background: #d0483c; }
+  .soluk { color: #75697b; font-size: 14px; }
+  .satir { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; }
+  .satir + .satir { border-top: 1px solid #f3eaf0; }
+  .satir b { text-align: right; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 14px; padding: 13px 16px; width: 100%; margin-top: 12px; background: #c92f78; color: #fff; }
+  button.ikinci { background: #fff; color: #a3195b; border: 1px solid #f3c6d6; }
+  button:disabled { background: #efe6ec; color: #75697b; }
+  input { font: inherit; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #cdb6c2; background: #fff; margin-bottom: 12px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 9px 0; border-top: 1px solid #f3eaf0; }
+  li:first-child { border-top: 0; }
+  li .metin { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ok { color: #217a45; } .bek { color: #8a5c00; }
+  a { color: #a3195b; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Kedili Saat</h1>
+
+  <div id="kurulum" class="kart" hidden>
+    <p>Saatin <b>posta kutusu (ntfy kanal adı)</b> nedir? Bir kez yazman yeter, yalnızca bu telefonda saklanır.</p>
+    <input id="kanalGir" aria-label="Kanal adı" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="kanal adı">
+    <p>Mesajı gönderecek <b>kestirmenin adı</b>:</p>
+    <input id="kestirmeGir" aria-label="Kestirme adı" autocomplete="off" spellcheck="false" value="Kedi Saate Gönder">
+    <button id="kaydet">Kaydet</button>
+  </div>
+
+  <div id="takip" hidden>
+    <div class="kart" id="durumKart" aria-live="polite">
+      <div class="ust"><span class="nokta"></span><span id="durum">Bağlanıyor...</span></div>
+      <div class="soluk" id="gorulme" style="margin:4px 0 8px"></div>
+      <div class="satir"><span id="ekranAd">Ekranda</span><b id="ekran">?</b></div>
+      <div class="satir" id="nedenSatir" hidden><span>Son açılış</span><b id="neden"></b></div>
+      <button id="sor" class="ikinci">Saate şimdi sor</button>
+    </div>
+
+    <div class="kart">
+      <h2>Sürüm</h2>
+      <div class="satir"><span>Saatte yüklü</span><b id="yuklu">?</b></div>
+      <div class="satir"><span>Yayımlanan en yeni</span><b id="yeni">?</b></div>
+      <button id="guncelle">Güncelle</button>
+      <div class="soluk" id="guncelBilgi" style="margin-top:8px"></div>
+    </div>
+
+    <div class="kart">
+      <h2>Son 12 saatte gönderdiklerin</h2>
+      <ul id="mesajlar"></ul>
+    </div>
+
+    <p class="soluk" id="bilgi" aria-live="polite" style="text-align:center"></p>
+    <p class="soluk" style="text-align:center"><a href="../oyun/">Oyun sayfası</a> · <a href="#" id="degistir">Kanalı değiştir</a></p>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const ILK_DURUMLU_SURUM = 16;   // saat durumunu bu sürümden beri bildiriyor
+const DK = 60;
+const EKRAN = { kedi: "Kedili manzara", kalp: "Kalp", kelebek: "Kelebek", yazi: "Piksel yazı", oyun: "Koç ve Keçi oyunu" };
+const NEDEN = { 1: "Hata yüzünden", 2: "Donma yüzünden", 3: "Elektrik düştü" };
+let kanal = localStorage.getItem("kediKanal") || "";
+let kaynak = null, bagli = false, yeniSurum = 0, sonSurumBakis = 0;
+let saat, mesajlar, teslimler;   // saat: son bilinen durum; mesajlar: gönderilenler; teslimler: mesaj kimliği -> ulaşma zamanı
+
+const simdi = () => Date.now() / 1000;
+function sifirla() {
+  try { saat = JSON.parse(localStorage.getItem("kediSaatDurum")) || {}; } catch { saat = {}; }
+  mesajlar = []; teslimler = new Map();
+}
+function once(z) {
+  const s = simdi() - z;
+  if (s < 60) return "az önce";
+  if (s < 3600) return Math.floor(s / 60) + " dakika önce";
+  if (s < 86400) return Math.floor(s / 3600) + " saat önce";
+  return Math.floor(s / 86400) + " gün önce";
+}
+const saatYaz = z => new Date(z * 1000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+
+// ntfy.sh tarayıcıdan yayına izin vermiyor; oyun sayfasındaki gibi mesajı iPhone kestirmesi yollar.
+function gonder(metin) {
+  const ad = localStorage.getItem("kediKestirme") || "Kedi Saate Gönder";
+  let u = "shortcuts://x-callback-url/run-shortcut?name=" + encodeURIComponent(ad) + "&input=text&text=" + encodeURIComponent(metin);
+  // Ana ekrandan açıldıysa dönüş adresi sayfayı Safari'de ayrı açardı; o zaman kullanıcı kendisi döner.
+  if (!navigator.standalone) u += "&x-success=" + encodeURIComponent(location.href.split("#")[0]);
+  location.href = u;
+}
+
+function ciz() {
+  const yas = saat.gorulme ? simdi() - saat.gorulme : Infinity;
+  const kart = $("durumKart"); kart.className = "kart";
+  if (!saat.gorulme) $("durum").textContent = bagli ? "Saatten henüz haber yok" : "Bağlanıyor...";
+  else if (yas < 20 * DK) { $("durum").textContent = "Çevrimiçi"; kart.classList.add("iyi"); }
+  else if (yas < 45 * DK) { $("durum").textContent = "Bir süredir ses yok"; kart.classList.add("orta"); }
+  else { $("durum").textContent = "Çevrimdışı görünüyor"; kart.classList.add("kotu"); }
+  $("gorulme").textContent = saat.gorulme ? "Son haber: " + once(saat.gorulme) + ". Saat yaklaşık 15 dakikada bir haber verir."
+    : "Saat, sürüm " + ILK_DURUMLU_SURUM + " yüklendikten sonra buraya haber vermeye başlar.";
+  $("ekranAd").textContent = yas < 20 * DK ? "Ekranda" : "En son ekranda";
+  $("ekran").textContent = EKRAN[saat.ekran] || "?";
+  $("nedenSatir").hidden = !NEDEN[saat.neden]; $("neden").textContent = NEDEN[saat.neden] || "";
+  $("sor").hidden = !saat.surum;   // eski sürüm "durum" sözünü mektup sanır
+
+  $("yuklu").textContent = saat.surum || "?"; $("yeni").textContent = yeniSurum || "?";
+  const istek = +localStorage.getItem("kediGuncelle") || 0;
+  const guncel = saat.surum && yeniSurum && saat.surum >= yeniSurum;
+  const hata = saat.guncelHata && saat.gorulme >= istek;
+  const suruyor = istek && !guncel && !hata && simdi() - istek < 5 * DK;
+  $("guncelle").disabled = !!(guncel || suruyor);
+  $("guncelle").textContent = guncel ? "Saat güncel ✓" : suruyor ? "Güncelleniyor..." : yeniSurum ? "Sürüm " + yeniSurum + "'" + ek(yeniSurum) + " güncelle" : "Güncelle";
+  $("guncelBilgi").textContent = guncel ? "" : suruyor ? "Birkaç dakika sürebilir. Bitince burada yeni sürüm görünür."
+    : hata ? "Son güncelleme olmadı. Biraz sonra tekrar dene."
+    : istek ? "Saat yeni sürümü henüz bildirmedi. Açık ve internete bağlı olmalı; sonra tekrar dene." : "";
+
+  // Saat, işlediği son mesajın kimliğini bildirir: ondan öncekilerin hepsi de ulaşmıştır.
+  const ul = $("mesajlar"); ul.textContent = "";
+  const liste = [...mesajlar].sort((a, b) => a.time - b.time);
+  let ulasma = 0; const durumlar = [];
+  for (let i = liste.length - 1; i >= 0; i--) { ulasma = teslimler.get(liste[i].id) || ulasma; durumlar[i] = ulasma; }
+  const goster = liste.map((m, i) => ({ m, u: durumlar[i] })).filter(x => x.m.message !== "durum").reverse().slice(0, 8);
+  for (const { m, u } of goster) {
+    const li = document.createElement("li"), a = document.createElement("div"), b = document.createElement("div");
+    a.className = "metin"; a.textContent = m.message;
+    b.className = "soluk " + (u ? "ok" : "bek");
+    b.textContent = saatYaz(m.time) + " · " + (u ? "Saate ulaştı ✓" : !saat.surum ? "Ulaştı mı bilinmiyor" : simdi() - m.time < 60 ? "Yolda..." : "Henüz ulaşmadı");
+    li.append(a, b); ul.append(li);
+  }
+  if (!goster.length) { const li = document.createElement("li"); li.className = "soluk"; li.textContent = "Mesaj yok."; ul.append(li); }
+}
+// "16'ya", "17'ye"... sayının okunuşuna göre yönelme eki
+function ek(n) {
+  if (n % 10) return ["", "e", "ye", "e", "e", "e", "ya", "ye", "e", "a"][n % 10];
+  return { 10: "a", 20: "ye", 30: "a", 40: "a", 50: "ye", 60: "a", 70: "e", 80: "e", 90: "a" }[n % 100] || "e";
+}
+
+function olay(ev) {
+  let m; try { m = JSON.parse(ev.data); } catch { return; }
+  if (m.event !== "message") return;
+  if (m.topic === kanal) { if (!mesajlar.some(x => x.id === m.id)) mesajlar.push(m); ciz(); return; }
+  const v = {}; (m.tags || []).forEach(t => { const i = t.indexOf("-"); if (i > 0) v[t.slice(0, i)] = t.slice(i + 1); });
+  if (v.m && !teslimler.has(v.m)) teslimler.set(v.m, m.time);
+  if (m.time >= (saat.gorulme || 0)) {
+    saat.gorulme = m.time;
+    if (m.topic === kanal + "-durum") { saat.surum = +v.v || 0; saat.ekran = v.e; saat.neden = +v.b || 0; saat.guncelHata = v.g === "2"; }
+    else if (v.a) saat.ekran = v.a === "1" ? "oyun" : "kedi";
+    localStorage.setItem("kediSaatDurum", JSON.stringify(saat));
+  }
+  ciz();
+}
+function baglan() {
+  if (kaynak) kaynak.close();
+  bagli = false;
+  const k = encodeURIComponent(kanal);
+  kaynak = new EventSource("https://ntfy.sh/" + k + "," + k + "-durum," + k + "-oyun/sse?since=12h");
+  kaynak.onmessage = olay;
+  kaynak.onopen = () => { bagli = true; $("bilgi").textContent = ""; ciz(); };
+  kaynak.onerror = () => { $("bilgi").textContent = "Telefonun bağlantısı koptu, yeniden bağlanıyor..."; };
+}
+async function surumBak() {
+  sonSurumBakis = simdi();
+  try {
+    const r = await fetch("../yukle/manifest.json?t=" + Date.now(), { cache: "no-store" });
+    if (r.ok) { yeniSurum = +(await r.json()).version || 0; ciz(); }
+  } catch {}
+}
+function goster() {
+  $("kurulum").hidden = !!kanal; $("takip").hidden = !kanal;
+  if (kanal) { sifirla(); ciz(); baglan(); surumBak(); }
+}
+$("kaydet").onclick = () => {
+  const k = $("kanalGir").value.trim(); if (!k) return;
+  if (!/^[-_A-Za-z0-9]{1,64}$/.test(k)) { alert("Kanal adında yalnızca harf, rakam, - ve _ olabilir. Türkçe harf ve boşluk olmaz."); return; }
+  if (k !== localStorage.getItem("kediSaatKanal")) { localStorage.removeItem("kediSaatDurum"); localStorage.removeItem("kediGuncelle"); localStorage.setItem("kediSaatKanal", k); }
+  kanal = k; localStorage.setItem("kediKanal", k);
+  localStorage.setItem("kediKestirme", $("kestirmeGir").value.trim() || "Kedi Saate Gönder");
+  goster();
+};
+$("guncelle").onclick = () => { localStorage.setItem("kediGuncelle", Math.floor(simdi())); ciz(); gonder("güncelle"); };
+$("sor").onclick = () => { $("bilgi").textContent = "Soruldu. Saat açıksa birkaç saniyede cevap verir."; gonder("durum"); };
+$("degistir").onclick = e => { e.preventDefault(); if (kaynak) kaynak.close(); $("kanalGir").value = kanal; kanal = ""; $("kestirmeGir").value = localStorage.getItem("kediKestirme") || "Kedi Saate Gönder"; goster(); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden && kanal) { baglan(); surumBak(); } });
+setInterval(() => { if (kanal && !document.hidden) { ciz(); if (simdi() - sonSurumBakis > 5 * DK) surumBak(); } }, 5000);
+goster();
+</script>
+</body>
+</html>

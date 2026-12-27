@@ -1118,6 +1118,15 @@ volatile int guncellemeSonuc = 0;   // 0 yok, 1 güncel, 2 hata
 // Oyun durumunu Mercansu'nun sayfasına bildirmek için (ana görev doldurur, ağ görevi gönderir)
 String oyunYayini;            // ntfy JSON gövdesi
 volatile bool oyunYayinVar = false;
+volatile uint32_t oyunYayinSayisi = 0;
+
+// Saatin durumunu Mercansu'nun takip sayfasına (kanal-durum) bildirmek için.
+// Yalnızca cihazın durumu gider: sürüm, ekranda ne olduğu, son işlenen mesajın kimliği, son açılışın nedeni.
+// Dokunma, konum ya da Wi-Fi bilgisi bilerek gönderilmez.
+String sonIslenen;                       // son işlenen mesajın ntfy kimliği ('kilit' ile korunur)
+volatile bool durumYayinVar = false;     // hemen gönder (mesaj işlendi ya da güncelleme olmadı)
+volatile bool guncellemeOlmadi = false;
+unsigned long sonDurumYayini = 0;        // yalnız ağ görevi kullanır
 
 static void gelenSatir(const String& satir, String& sonId) {
   if (satir.length() < 5 || satir[0] != '{') return;
@@ -1151,7 +1160,7 @@ static bool ntfyDinle(String& sonId, unsigned long hepsiBitis) {
       } else gelenSatir(satir, sonId);
       satir = "";
     }
-    if (guncellemeIstendi || oyunYayinVar || millis() > hepsiBitis || WiFi.status() != WL_CONNECTED) break;
+    if (guncellemeIstendi || oyunYayinVar || durumYayinVar || millis() > hepsiBitis || WiFi.status() != WL_CONNECTED) break;
     if (millis() - sonVeri > 100000) break;   // 45 sn'lik işaret gelmediyse bağlantı ölmüştür
     vTaskDelay(pdMS_TO_TICKS(100));
   }
@@ -1162,6 +1171,29 @@ static bool ntfyDinle(String& sonId, unsigned long hepsiBitis) {
 static void oyunGonder() {
   String govde;
   xSemaphoreTake(kilit, portMAX_DELAY); govde = oyunYayini; oyunYayinVar = false; xSemaphoreGive(kilit);
+  WiFiClientSecure c; guvenli(c);
+  HTTPClient http; http.setTimeout(10000);
+  if (!http.begin(c, "https://ntfy.sh/")) return;
+  http.addHeader("Content-Type", "application/json");
+  http.POST(govde);
+  http.end();
+  sonDurumYayini = millis();   // oyun yayını da "buradayım" demektir; oyun sürerken ayrıca durum gönderilmez
+}
+
+static void durumGonder() {
+  durumYayinVar = false; sonDurumYayini = millis();
+  const char* ekran = kaplama == KP_KALP ? "kalp" : kaplama == KP_KELEBEK ? "kelebek" : kaplama == KP_YAZI ? "yazi" :
+                      kaplama == KP_OYUN ? "oyun" : "kedi";   // mektubun açık olduğu bilerek bildirilmez
+  esp_reset_reason_t n = esp_reset_reason();
+  int neden = n == ESP_RST_PANIC ? 1 : n == ESP_RST_INT_WDT || n == ESP_RST_TASK_WDT || n == ESP_RST_WDT ? 2 : n == ESP_RST_BROWNOUT ? 3 : 0;
+  String sonMesaj;
+  xSemaphoreTake(kilit, portMAX_DELAY); sonMesaj = sonIslenen; xSemaphoreGive(kilit);
+  JsonDocument d;
+  d["topic"] = kanal + "-durum"; d["title"] = "Kedili Saat"; d["message"] = "Saat çevrimiçi, sürüm " + String(SURUM); d["priority"] = 1;
+  JsonArray tg = d["tags"].to<JsonArray>();
+  tg.add(String("v-") + SURUM); tg.add(String("e-") + ekran); tg.add(String("b-") + neden); tg.add(String("g-") + (guncellemeOlmadi ? 2 : 0));
+  if (sonMesaj.length()) tg.add("m-" + sonMesaj);
+  String govde; serializeJson(d, govde);
   WiFiClientSecure c; guvenli(c);
   HTTPClient http; http.setTimeout(10000);
   if (!http.begin(c, "https://ntfy.sh/")) return;
@@ -1222,23 +1254,29 @@ static void agGorevi(void*) {
     // Sertifika doğrulaması için saatin ayarlı olması gerekir
     if (!saatHazir()) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
     if (guncellemeIstendi) {
+      guncellemeOlmadi = false;
       WiFiClientSecure c; guvenli(c);
       httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
       httpUpdate.rebootOnUpdate(false);
       // Adrese her seferinde farklı bir ek koy: GitHub Pages önbelleği (10 dk) eski dosyayı vermesin
       t_httpUpdate_return r = httpUpdate.update(c, String(GUNCELLEME_ADRESI) + "?t=" + String((uint32_t)time(nullptr)));
       if (r == HTTP_UPDATE_OK) { agAyar.putInt("yeniSurum", 1); delay(500); ESP.restart(); }
-      guncellemeSonuc = r == HTTP_UPDATE_NO_UPDATES ? 1 : 2;
+      guncellemeOlmadi = r != HTTP_UPDATE_NO_UPDATES;
+      guncellemeSonuc = guncellemeOlmadi ? 2 : 1;
+      durumYayinVar = true;
       guncellemeIstendi = false;
     }
     if (oyunYayinVar) oyunGonder();
+    // Durum: açılışta, mesajdan sonra ve yaklaşık 15 dk'da bir. Düzenli olan, dinleme bağlantısı zaten
+    // yenilenirken (en geç 15 dk) gider; bu yüzden açık bağlantıyı kesmez, mesajları ve oyunu geciktirmez.
+    if (kanal.length() && (durumYayinVar || sonDurumYayini == 0 || millis() - sonDurumYayini > 14UL * 60 * 1000)) durumGonder();
     if (sonHava == 0 || millis() - sonHava > 30UL * 60 * 1000) { sonHava = millis(); havaSorgula(); }
     if (kanal.length()) {
       // Açık bağlantıyla dinle (en geç hava zamanı gelince ya da 15 dk sonra yeniden bağlanır)
       unsigned long bitis = min(sonHava + 30UL * 60 * 1000, millis() + 15UL * 60 * 1000);
       unsigned long bas = millis();
       bool ok = ntfyDinle(sonId, bitis);
-      bool istek = guncellemeIstendi || oyunYayinVar;
+      bool istek = guncellemeIstendi || oyunYayinVar || durumYayinVar;
       // Oyun durumu gönderilecekse bağlantı yarıda kesilmiş olabilir; bu bir hata değil, beklemeden devam.
       // (Eskiden bu durumda 8 sn bekleniyordu: oyundaki gecikmenin nedeni buydu.)
       if ((!ok || millis() - bas < 3000) && !istek) {
@@ -1353,8 +1391,9 @@ static void oyunYayinla() {
   d["topic"] = kanal + "-oyun"; d["title"] = "Kedili Saat oyunu"; d["message"] = metin;
   JsonArray tg = d["tags"].to<JsonArray>();
   tg.add(String("t-") + t); tg.add(String("s-") + oyunSira); tg.add(String("r-") + oyunSonuc); tg.add(String("a-") + (oyunVar ? 1 : 0)); tg.add(String("n-") + oyunNo);
+  if (sonIslenen.length()) tg.add("m-" + sonIslenen);   // takip sayfası: bu mesaja kadar hepsi ulaştı (yalnız ana görev yazar)
   String govde; serializeJson(d, govde);
-  xSemaphoreTake(kilit, portMAX_DELAY); oyunYayini = govde; oyunYayinVar = true; xSemaphoreGive(kilit);
+  xSemaphoreTake(kilit, portMAX_DELAY); oyunYayini = govde; oyunYayinVar = true; oyunYayinSayisi = oyunYayinSayisi + 1; xSemaphoreGive(kilit);
 }
 
 static void oyunBaslat(int ilk) {
@@ -1470,6 +1509,7 @@ static void mesajIsle(const Gelen& g) {
   bool taze = !g.zaman || time(nullptr) - g.zaman < 120;
   String k = kucuk(t), kalan;
   if (k == "ışık" || k == "isik" || k == "işık" || k == "led") { if (taze) ledBildirim = LED_DENEME; return; }
+  if (k == "durum") return;   // takip sayfası sorar; cevap her mesajdan sonra zaten gönderilir
   if (taze && k != "güncelle" && k != "guncelle" && k != "yenile" && k != "dokunma") {   // her yeni mesajda ışık
     bool kalp = k == "kalp" || t == "❤️" || t == "❤" || t == "<3" || t == "💖" || t == "💕";
     bool kelebek = k == "kelebek" || t == "🦋";
@@ -1739,6 +1779,7 @@ void setup() {
   configTzTime(SAAT_DILIMI, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
 
   kilit = xSemaphoreCreateMutex();
+  sonIslenen = agAyar.getString("ntfyId", "");
   xTaskCreatePinnedToCore(agGorevi, "ag", 12288, nullptr, 1, nullptr, 0);
 
   // Dokunma ayarı açılışta kendiliğinden açılmaz (açılışı 30 sn bekletiyordu); iPhone'dan "dokunma" ile açılır.
@@ -1770,7 +1811,15 @@ void loop() {
   // Gelen mesajlar
   std::vector<Gelen> yeni;
   xSemaphoreTake(kilit, portMAX_DELAY); yeni.swap(gelenKutusu); xSemaphoreGive(kilit);
-  for (auto& g : yeni) mesajIsle(g);
+  static unsigned long durumZamani = 0;
+  uint32_t oncekiYayin = oyunYayinSayisi;
+  for (auto& g : yeni) {
+    xSemaphoreTake(kilit, portMAX_DELAY); sonIslenen = g.id; xSemaphoreGive(kilit);
+    mesajIsle(g);
+  }
+  // "Ulaştı" bilgisi: arka arkaya gelen mesajlar için tek yayın. Oyun hamlesinde bunu oyun yayını zaten taşır.
+  if (!yeni.empty() && oyunYayinSayisi == oncekiYayin) durumZamani = (millis() + 2500) | 1;
+  if (durumZamani && (long)(millis() - durumZamani) >= 0) { durumZamani = 0; durumYayinVar = true; }
   if (guncellemeSonuc) {
     pikselYazi(guncellemeSonuc == 1 ? "ZATEN EN YENİ SÜRÜM" : "GÜNCELLEME OLMADI", &YT_PEMBE);
     guncellemeSonuc = 0;

@@ -77,6 +77,12 @@ Kalp, kelebek ve yazılar dokunana kadar ekranda kalır.
 - İstersen ntfy uygulamasında `KANALADI-oyun` kanalına abone ol. Keçi oynayınca telefonuna bildirim gelir.
 - 30 dakika hamle olmazsa oyun kendiliğinden kapanır.
 
+## Saati uzaktan takip (sürüm 16'dan itibaren)
+- iPhone'unda aç: `https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/takip/`. İlk açılışta kanal adını bir kez yaz.
+- Saatin çevrimiçi olup olmadığını, yüklü ve yayımlanan sürümü, ekranda ne olduğunu ve gönderdiklerinin saate ulaşıp ulaşmadığını gösterir. **Güncelle** düğmesi `güncelle` mesajını kestirmenle yollar.
+- Saat açılınca, mesaj alınca ve yaklaşık 15 dakikada bir haber verir. **Saate şimdi sor** (`durum` mesajı) hemen cevap ister.
+- Saat; dokunmaları, mektubun okunup okunmadığını, konumu ve Wi-Fi adını bildirmez.
+
 ## Ekranda kendiliğinden olanlar
 - Gündüz güneş, akşam gün batımı, gece ay (gerçek evresiyle) ve yıldızlar. Hava durumuna göre bulut, yağmur, kar.
 - Pembe sakura ağacı yaprak döker. Kulübenin pencerelerinde ışıklar yanıp söner, arada pencereden bir karartı geçer.
