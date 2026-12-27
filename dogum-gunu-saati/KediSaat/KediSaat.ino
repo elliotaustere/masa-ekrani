@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 14
+#define SURUM 15
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -55,6 +55,9 @@ bool dokunmaAyariIstendi = false;
 
 TFT_eSPI tft;
 U8g2_for_TFT_eSPI u8f;
+// Dikkat: kütüphane her yazı tipi değişiminde "saydam yazı" ayarını sıfırlıyor ve harflerin arkasını
+// siyaha boyuyordu (oyun ekranındaki siyah lekeler). Yazı tipi her zaman bununla seçilir.
+static void yaziTipi(const uint8_t* f) { u8f.setFont(f); u8f.setFontMode(1); }
 SPIClass dokunSPI(VSPI);
 XPT2046_Touchscreen dokun(T_CS);   // IRQ kullanmadan sürekli okur (daha güvenilir)
 Preferences ayar;   // ana görev (core 1)
@@ -169,11 +172,11 @@ static void seritHazirla(const String& a, const String& b, const String& alt, co
     u8f.setForegroundColor(TFT_BLUE); u8f.drawUTF8(x + 1, y + 1, m.c_str());
     u8f.setForegroundColor(renk); u8f.drawUTF8(x, y, m.c_str());
   };
-  u8f.setFont(font);
+  yaziTipi(font);
   int w1 = u8f.getUTF8Width(a.c_str()), w2 = u8f.getUTF8Width(b.c_str());
   int x = (320 - w1 - w2) / 2, y = alt.length() ? 14 : 24;
   yaz(x, y, a, TFT_WHITE); if (b.length()) yaz(x + w1, y, b, TFT_RED);
-  if (alt.length()) { u8f.setFont(altFont); yaz((320 - u8f.getUTF8Width(alt.c_str())) / 2, 29, alt, TFT_WHITE); }
+  if (alt.length()) { yaziTipi(altFont); yaz((320 - u8f.getUTF8Width(alt.c_str())) / 2, 29, alt, TFT_WHITE); }
   for (int yy = 0; yy < SERIT_H; yy++) for (int xx = 0; xx < 320; xx++) {
     uint16_t c = sp.readPixel(xx, yy);
     bool kr = c & 0x8000, kg = c & 0x0400, kb = c & 0x0010;   // 8 bitlik tuvalde renkler yuvarlanır, bileşenlere bak
@@ -1046,7 +1049,7 @@ static void zarfCiz(float acilma) {
   }
 }
 static bool satirlaraBol(const String& metin, const uint8_t* font, int genislik, int enCokSatir, std::vector<String>& out) {
-  out.clear(); u8f.setFont(font);
+  out.clear(); yaziTipi(font);
   int bas = 0; String m = metin + "\n";
   for (int i = 0; i < (int)m.length(); i++) {
     if (m[i] != '\n') continue;
@@ -1085,14 +1088,14 @@ static void kagitCiz() {
   tft.drawRoundRect(16, 10, 288, 220, 6, R(0xc9a46a));
   struct tm t; localtime_r(&mektuplar[0].zaman, &t);
   char b[40]; snprintf(b, sizeof(b), "%d %s %02d:%02d", t.tm_mday, AYLAR[t.tm_mon], t.tm_hour, t.tm_min);
-  u8f.setFontMode(1); u8f.setFont(u8g2_font_helvR08_te); u8f.setForegroundColor(R(0x8a6a44));
+  u8f.setFontMode(1); yaziTipi(u8g2_font_helvR08_te); u8f.setForegroundColor(R(0x8a6a44));
   u8f.drawUTF8(296 - u8f.getUTF8Width(b), 26, b);
   u8f.setForegroundColor(R(0xe8334a)); u8f.drawUTF8(30, 220, "Kapatmak için dokun");
 }
 // Kâğıda bir harf daha yazar; bittiyse false döner
 static bool mektupHarfYaz() {
   if (mkSatir >= (int)mkSatirlar.size()) return false;
-  u8f.setFont(mkFont); u8f.setForegroundColor(R(0x3b2a1a)); u8f.setFontMode(1);
+  yaziTipi(mkFont); u8f.setForegroundColor(R(0x3b2a1a)); u8f.setFontMode(1);
   int satirH = u8f.getFontAscent() - u8f.getFontDescent() + 5;
   auto hl = harfler(mkSatirlar[mkSatir]);
   if (mkSatirHarf >= (int)hl.size()) { mkSatir++; mkSatirHarf = 0; mkX = 0; return mkSatir < (int)mkSatirlar.size(); }
@@ -1236,7 +1239,9 @@ static void agGorevi(void*) {
       unsigned long bas = millis();
       bool ok = ntfyDinle(sonId, bitis);
       bool istek = guncellemeIstendi || oyunYayinVar;
-      if (!ok || (millis() - bas < 3000 && !istek)) {
+      // Oyun durumu gönderilecekse bağlantı yarıda kesilmiş olabilir; bu bir hata değil, beklemeden devam.
+      // (Eskiden bu durumda 8 sn bekleniyordu: oyundaki gecikmenin nedeni buydu.)
+      if ((!ok || millis() - bas < 3000) && !istek) {
         // Açık bağlantı olmadı: eski usul tek seferlik sorgu, sonra biraz bekle
         if (millis() - sonNtfy > 8000) { sonNtfy = millis(); ntfySorgula(sonId); }
         vTaskDelay(pdMS_TO_TICKS(8000));
@@ -1375,6 +1380,9 @@ static void hamle(int tas, int kare9) {
 
 // Tahta solda: 3 x 22 mantıksal piksel kare (ekranda 66 px), sağda yazılar
 const int TAHTA_X = 4, TAHTA_Y = 5, KARE_B = 22;
+#ifndef PANEL_STIL
+#define PANEL_STIL 0
+#endif
 static void oyunCiz() {
   W = FW; H = FH;
   for (int y = 0; y < H; y++) p(ustRenk(y * 3 * 96 / 240 + 1), 0, y, W, 1);
@@ -1390,28 +1398,35 @@ static void oyunCiz() {
     }
   }
   tuvalBas(FH, 0);
-  // Sağ panel: beyaz kart, ortalanmış kısa satırlar (her satır panele sığacak yazı tipiyle)
+  // Sağ panel (stil Mercansu'nun seçimine göre)
   int px = 3 * KARE_B * 3 + TAHTA_X * 3 + 8, pw = 318 - px;   // 218..318
-  tft.fillRoundRect(px, 12, pw - 2, 150, 10, R(0xffffff));
+  uint16_t kart, yazi, vurgu, soluk; bool kartVar = true;
+  switch (PANEL_STIL) {
+    case 0: kart = R(0xffffff); yazi = R(0x4a2a3a); vurgu = R(0xd0306e); soluk = R(0x6a4a5a); break;            // A beyaz kart
+    case 1: kartVar = false; kart = 0; yazi = R(0x4a2a3a); vurgu = R(0xd0306e); soluk = R(0x6a4a5a); break;     // B kartsız
+    case 2: kart = R(0x5a2a48); yazi = R(0xffffff); vurgu = R(0xffb3d9); soluk = R(0xf0d0e0); break;            // C mürdüm kart
+    default: kart = R(0xffd6e8); yazi = R(0x5a1a3a); vurgu = R(0xc0105a); soluk = R(0x7a4a60); break;           // D pembe kart
+  }
+  if (kartVar) tft.fillRoundRect(px, 12, pw - 2, 150, 10, kart);
   auto ortala = [&](const char* m, int y, uint16_t renk) {
+    if (!*m) return;
     const uint8_t* fontlar[] = {u8g2_font_helvB14_te, u8g2_font_helvB12_te, u8g2_font_helvB10_te};
-    for (auto f : fontlar) { u8f.setFont(f); if (u8f.getUTF8Width(m) <= pw - 12) break; }
+    for (auto f : fontlar) { yaziTipi(f); if (u8f.getUTF8Width(m) <= pw - 12) break; }
     u8f.setForegroundColor(renk);
     u8f.drawUTF8(px + (pw - 2 - u8f.getUTF8Width(m)) / 2, y, m);
   };
-  u8f.setFontMode(1);
   const char* s1; const char* s2;
   if (oyunSonuc == KOC) { s1 = "Koç"; s2 = "kazandı!"; }
   else if (oyunSonuc == KECI_TAS) { s1 = "Sen"; s2 = "kazandın!"; }
   else if (oyunSonuc == 3) { s1 = "Berabere"; s2 = ""; }
   else if (oyunSira == KECI_TAS) { s1 = "Sıra"; s2 = "sende!"; }
   else { s1 = "Koç"; s2 = "oynuyor"; }
-  uint16_t vurgu = oyunSira == KECI_TAS && !oyunSonuc ? R(0xd0306e) : R(0x4a2a3a);
-  ortala(s1, 50, vurgu); if (*s2) ortala(s2, 74, vurgu);
-  ortala(oyunSonuc ? "Dokun:" : "Sen keçisin", 118, R(0x6a4a5a));
-  ortala(oyunSonuc ? "yeni oyun" : "", 140, R(0x6a4a5a));
+  uint16_t c1 = oyunSira == KECI_TAS && !oyunSonuc ? vurgu : yazi;
+  ortala(s1, 50, c1); ortala(s2, 74, c1);
+  ortala(oyunSonuc ? "Dokun:" : "Sen keçisin", 118, soluk);
+  ortala(oyunSonuc ? "yeni oyun" : "", 140, soluk);
   tft.fillRoundRect(px, 190, pw - 2, 40, 10, R(0xd0687a));
-  u8f.setFont(u8g2_font_helvB12_te); u8f.setForegroundColor(R(0xffffff));
+  yaziTipi(u8g2_font_helvB12_te); u8f.setForegroundColor(R(0xffffff));
   u8f.drawUTF8(px + (pw - 2 - u8f.getUTF8Width("Kapat")) / 2, 216, "Kapat");
 }
 
@@ -1518,7 +1533,7 @@ static void dokunmaYukle() {
 }
 
 static void ayarYazi(const char* s, int y, uint16_t renk, const uint8_t* font = u8g2_font_helvB12_te) {
-  u8f.setFontMode(1); u8f.setFont(font); u8f.setForegroundColor(renk);
+  u8f.setFontMode(1); yaziTipi(font); u8f.setForegroundColor(renk);
   u8f.drawUTF8((320 - u8f.getUTF8Width(s)) / 2, y, s);
 }
 
@@ -1629,7 +1644,7 @@ static void kurulumEkrani(WiFiManager* wmp) {
   tft.fillScreen(BG);
   u8f.setFontMode(1);
   auto orta = [](const char* s, int y, const uint8_t* f, uint16_t c) {
-    u8f.setFont(f); u8f.setForegroundColor(c); u8f.drawUTF8((320 - u8f.getUTF8Width(s)) / 2, y, s);
+    yaziTipi(f); u8f.setForegroundColor(c); u8f.drawUTF8((320 - u8f.getUTF8Width(s)) / 2, y, s);
   };
   orta("Wi-Fi kurulumu", 36, u8g2_font_helvB18_te, VURGU);
   orta("1) Telefon ya da bilgisayarla bağlan:", 70, u8g2_font_helvR12_te, YAZI);
@@ -1680,7 +1695,7 @@ void setup() {
   for (int r = 0; r < KEDI_SATIR; r++) spriteSatir(KEDI_GOVDE[r], 44, 30 + r, false);
   for (int r = 0; r < 2; r++) spriteSatir(KEDI_BACAK[0][r], 44, 30 + KEDI_SATIR + r, false);
   tuvalBas(FH, 0);
-  u8f.setFontMode(1); u8f.setFont(u8g2_font_helvR12_te); u8f.setForegroundColor(SOLUK);
+  u8f.setFontMode(1); yaziTipi(u8g2_font_helvR12_te); u8f.setForegroundColor(SOLUK);
   String s = "Wi-Fi'ye bağlanıyor...  (sürüm " + String(SURUM) + ")";
   esp_reset_reason_t neden = esp_reset_reason();   // beklenmedik yeniden başlamayı göster (teşhis için)
   const char* nedenYazi = neden == ESP_RST_PANIC ? "hata" : neden == ESP_RST_INT_WDT || neden == ESP_RST_TASK_WDT || neden == ESP_RST_WDT ? "donma" :
