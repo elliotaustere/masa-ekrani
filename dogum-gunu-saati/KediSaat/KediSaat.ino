@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 13
+#define SURUM 14
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -1390,29 +1390,34 @@ static void oyunCiz() {
     }
   }
   tuvalBas(FH, 0);
-  // Sağ panel
+  // Sağ panel: beyaz kart, ortalanmış kısa satırlar (her satır panele sığacak yazı tipiyle)
+  int px = 3 * KARE_B * 3 + TAHTA_X * 3 + 8, pw = 318 - px;   // 218..318
+  tft.fillRoundRect(px, 12, pw - 2, 150, 10, R(0xffffff));
+  auto ortala = [&](const char* m, int y, uint16_t renk) {
+    const uint8_t* fontlar[] = {u8g2_font_helvB14_te, u8g2_font_helvB12_te, u8g2_font_helvB10_te};
+    for (auto f : fontlar) { u8f.setFont(f); if (u8f.getUTF8Width(m) <= pw - 12) break; }
+    u8f.setForegroundColor(renk);
+    u8f.drawUTF8(px + (pw - 2 - u8f.getUTF8Width(m)) / 2, y, m);
+  };
   u8f.setFontMode(1);
-  int px = 3 * KARE_B * 3 + TAHTA_X * 3 + 12;
-  u8f.setFont(u8g2_font_helvB12_te); u8f.setForegroundColor(SAAT_YAZI);
-  const char* s1; const char* s2 = "";
+  const char* s1; const char* s2;
   if (oyunSonuc == KOC) { s1 = "Koç"; s2 = "kazandı!"; }
-  else if (oyunSonuc == KECI_TAS) { s1 = "Keçi"; s2 = "kazandı!"; }
+  else if (oyunSonuc == KECI_TAS) { s1 = "Sen"; s2 = "kazandın!"; }
   else if (oyunSonuc == 3) { s1 = "Berabere"; s2 = ""; }
   else if (oyunSira == KECI_TAS) { s1 = "Sıra"; s2 = "sende!"; }
-  else { s1 = "Koç"; s2 = "düşünüyor..."; }
-  u8f.drawUTF8(px, 40, s1); u8f.drawUTF8(px, 60, s2);
-  u8f.setFont(u8g2_font_helvR08_te); u8f.setForegroundColor(SAAT_SOLUK);
-  u8f.drawUTF8(px, 90, "Sen: keçi");
-  u8f.drawUTF8(px, 104, "Mercansu: koç");
-  if (oyunSonuc) u8f.drawUTF8(px, 150, "Dokun: yeni oyun");
-  tft.fillRoundRect(px - 2, 196, 74, 30, 8, R(0xd0687a));
-  u8f.setFont(u8g2_font_helvB10_te); u8f.setForegroundColor(R(0xffffff));
-  u8f.drawUTF8(px + 37 - u8f.getUTF8Width("Kapat") / 2, 216, "Kapat");
+  else { s1 = "Koç"; s2 = "oynuyor"; }
+  uint16_t vurgu = oyunSira == KECI_TAS && !oyunSonuc ? R(0xd0306e) : R(0x4a2a3a);
+  ortala(s1, 50, vurgu); if (*s2) ortala(s2, 74, vurgu);
+  ortala(oyunSonuc ? "Dokun:" : "Sen keçisin", 118, R(0x6a4a5a));
+  ortala(oyunSonuc ? "yeni oyun" : "", 140, R(0x6a4a5a));
+  tft.fillRoundRect(px, 190, pw - 2, 40, 10, R(0xd0687a));
+  u8f.setFont(u8g2_font_helvB12_te); u8f.setForegroundColor(R(0xffffff));
+  u8f.drawUTF8(px + (pw - 2 - u8f.getUTF8Width("Kapat")) / 2, 216, "Kapat");
 }
 
 static void oyunDokun(int sx, int sy) {
-  int px = 3 * KARE_B * 3 + TAHTA_X * 3 + 12;
-  if (sx >= px - 8 && sy >= 188) { oyunKapat(); return; }
+  int px = 3 * KARE_B * 3 + TAHTA_X * 3 + 8;
+  if (sx >= px - 4 && sy >= 184) { oyunKapat(); return; }
   if (oyunSonuc) { oyunBaslat(KECI_TAS); return; }
   int x = (sx - 1) / OLCEK - TAHTA_X, y = sy / OLCEK - TAHTA_Y;
   if (x < 0 || y < 0 || x >= KARE_B * 3 || y >= KARE_B * 3) return;
