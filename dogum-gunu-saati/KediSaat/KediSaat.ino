@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 16
+#define SURUM 17
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -1432,11 +1432,16 @@ static void oyunCiz() {
     bool kaz = oyunSonuc && oyunSonuc != 3 && (i == kazananCizgi[0] || i == kazananCizgi[1] || i == kazananCizgi[2]);
     if (kaz) p(R(0xffe08a), x + 2, y + 2, KARE_B - 4, KARE_B - 4);
     if (tahta[i]) tasCiz(tahta[i], x + 3, y + (tahta[i] == KOC ? 4 : 3));
-    else { // boş karede küçük rakam (Mercansu'nun hangi sayıyı yollayacağını görmek için)
-      kucukYazi(String(i + 1), x + KARE_B / 2 - 2, y + KARE_B / 2 - 3);
-    }
+    // boş karelerin sayıları aşağıda, tuval basıldıktan sonra düz yazıyla çizilir
   }
   tuvalBas(FH, 0);
+  // Boş karelerde tek renk (koyu mürdüm), aynı boyda düz rakam: Mercansu hangi sayıyı yollayacağını görsün
+  yaziTipi(u8g2_font_helvB12_te); u8f.setForegroundColor(R(0x4a2a3a));
+  for (int i = 0; i < 9; i++) if (!tahta[i]) {
+    char r[2] = {(char)('1' + i), 0};
+    int cx = 1 + (TAHTA_X + (i % 3) * KARE_B) * OLCEK + KARE_B * OLCEK / 2, cy = (TAHTA_Y + (i / 3) * KARE_B) * OLCEK + KARE_B * OLCEK / 2;
+    u8f.drawUTF8(cx - u8f.getUTF8Width(r) / 2, cy + 6, r);
+  }
   // Sağ panel (stil Mercansu'nun seçimine göre)
   int px = 3 * KARE_B * 3 + TAHTA_X * 3 + 8, pw = 318 - px;   // 218..318
   uint16_t kart, yazi, vurgu, soluk; bool kartVar = true;
