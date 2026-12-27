@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 15
+#define SURUM 16
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
