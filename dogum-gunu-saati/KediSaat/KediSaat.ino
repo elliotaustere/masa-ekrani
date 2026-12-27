@@ -32,7 +32,7 @@
 #include <time.h>
 #include "sertifikalar.h"
 
-#define SURUM 17
+#define SURUM 18
 const char* GUNCELLEME_ADRESI = "https://elliotaustere.github.io/masa-ekrani/dogum-gunu-saati/firmware/KediSaat.bin";
 const char* KURULUM_AGI = "Kedili-Saat";
 #define SAAT_DILIMI "<+03>-3"
@@ -741,9 +741,11 @@ static void evCiz(const Evre& e, int zemin) {
 
 // Sahnede sağ üstte küçük # simgesi (arkadaşı buradan oyun başlatır)
 Kutu vOyun{0};
+bool oyunBildirim = false;   // oyun ekranı kapalıyken koç oynadı: # köşesinde kırmızı nokta
 static void oyunSimgesi() {
   int x = W - 12, y = 1; uint16_t c = R(0xff7eb6);
   p(c, x + 2, y, 1, 7); p(c, x + 4, y, 1, 7); p(c, x, y + 2, 7, 1); p(c, x, y + 4, 7, 1);
+  if (oyunBildirim) p(R(0xe8334a), x + 7, y - 1, 3, 3);   // kırmızı bildirim noktası
   vOyun = {x - 4, 0, W - x + 4, 12, 0};   // köşeye kadar geniş dokunma alanı
 }
 
@@ -1396,15 +1398,36 @@ static void oyunYayinla() {
   xSemaphoreTake(kilit, portMAX_DELAY); oyunYayini = govde; oyunYayinVar = true; oyunYayinSayisi = oyunYayinSayisi + 1; xSemaphoreGive(kilit);
 }
 
+// Oyun hafızada saklanır: Kapat'a basınca, 30 dk sonra kendiliğinden kapanınca ya da fişten çekilince kaldığı yerden devam eder
+static void oyunKaydet() {
+  ayar.putBytes("oyunT", tahta, 9);
+  ayar.putInt("oyunA", oyunVar); ayar.putInt("oyunS", oyunSira); ayar.putInt("oyunR", oyunSonuc);
+  ayar.putUInt("oyunN", oyunNo); ayar.putInt("oyunB", oyunBildirim);
+}
+static void oyunYukle() {
+  if (ayar.getBytes("oyunT", tahta, 9) != 9) { memset(tahta, 0, sizeof tahta); return; }
+  oyunVar = ayar.getInt("oyunA", 0); oyunSira = ayar.getInt("oyunS", KOC); oyunSonuc = ayar.getInt("oyunR", 0);
+  oyunNo = ayar.getUInt("oyunN", 0); oyunBildirim = ayar.getInt("oyunB", 0);
+  if (oyunSonuc) oyunKazanan();   // kazanan çizgiyi yeniden bul
+}
+static void oyunAc() {   // kayıtlı oyunu ekrana getirir
+  if (oyunBildirim) { oyunBildirim = false; oyunKaydet(); }
+  kaplamaAc(KP_OYUN); oyunDegisti = true; oyunSonHamle = millis();
+}
+static void oyunGizle() {   // oyun silinmez, yalnızca ekrandan kalkar
+  if (kaplama == KP_OYUN) anaEkranaDon();
+}
 static void oyunBaslat(int ilk) {
   memset(tahta, 0, sizeof tahta);
   oyunVar = true; oyunSira = ilk; oyunSonuc = 0; kazananCizgi[0] = -1; oyunNo++;
   oyunSonHamle = millis(); oyunDegisti = true;
-  kaplamaAc(KP_OYUN);
+  if (ilk == KECI_TAS || kaplama == KP_OYUN) { oyunBildirim = false; kaplamaAc(KP_OYUN); }
+  else oyunBildirim = true;   // Mercansu başlattı: ekran kapalıysa # üstünde kırmızı nokta
+  oyunKaydet();
   oyunYayinla();
 }
-static void oyunKapat() {
-  oyunVar = false; oyunSonuc = 0; oyunYayinla();
+static void oyunKapat() {   // oyunu bitirir (yalnızca Mercansu'nun "oyun kapat" komutu)
+  oyunVar = false; oyunSonuc = 0; oyunBildirim = false; oyunKaydet(); oyunYayinla();
   if (kaplama == KP_OYUN) anaEkranaDon();
 }
 static void hamle(int tas, int kare9) {
@@ -1412,8 +1435,9 @@ static void hamle(int tas, int kare9) {
   tahta[kare9] = tas; oyunSonHamle = millis();
   oyunSonuc = oyunKazanan();
   if (!oyunSonuc) oyunSira = tas == KOC ? KECI_TAS : KOC;
-  if (kaplama != KP_OYUN) kaplamaAc(KP_OYUN);
+  if (kaplama != KP_OYUN && tas == KOC) oyunBildirim = true;   // ekran kapalıyken koç oynadı
   oyunDegisti = true;
+  oyunKaydet();
   oyunYayinla();
 }
 
@@ -1476,7 +1500,7 @@ static void oyunCiz() {
 
 static void oyunDokun(int sx, int sy) {
   int px = 3 * KARE_B * 3 + TAHTA_X * 3 + 8;
-  if (sx >= px - 4 && sy >= 184) { oyunKapat(); return; }
+  if (sx >= px - 4 && sy >= 184) { oyunGizle(); return; }   // Kapat: oyun saklanır
   if (oyunSonuc) { oyunBaslat(KECI_TAS); return; }
   int x = (sx - 1) / OLCEK - TAHTA_X, y = sy / OLCEK - TAHTA_Y;
   if (x < 0 || y < 0 || x >= KARE_B * 3 || y >= KARE_B * 3) return;
@@ -1659,7 +1683,7 @@ static void dokunmaAyari(int deneme = 0) {
 
 static void sahneDokun(int sx, int sy) {
   int x = (sx - 1) / OLCEK, y = sy / OLCEK;
-  if (icinde(vOyun, x, y)) { if (oyunVar) { kaplamaAc(KP_OYUN); oyunDegisti = true; } else oyunBaslat(KECI_TAS); return; }
+  if (icinde(vOyun, x, y)) { if (oyunVar && !oyunSonuc) oyunAc(); else if (oyunVar && oyunBildirim) oyunAc(); else oyunBaslat(KECI_TAS); return; }
   if (y < 21) { if (!mektuplar.empty()) mektupAc(); return; }   // saatin olduğu üst kısım: mektup varsa açar
   for (auto& v : vYildizlar) if (icinde(v, x, y)) { yildizPatlat(v.i); return; }
   for (auto& v : vKakalar) if (icinde(v, x, y)) {
@@ -1726,6 +1750,7 @@ void setup() {
   dogum = ayar.getString("dogum", ""); konum = ayar.getString("konum", "41.01,28.98");
   durumYukle();
   keciGunu = ayar.getInt("keciG", 0); keciSayisi = ayar.getInt("keciS", 0);
+  oyunYukle();
   dokunmaYukle();
   kediX = ayar.getFloat("kediX", 20);
   apSifre = ayar.getString("apSifre", "");
@@ -1868,7 +1893,6 @@ void loop() {
       oyunDokun(dx, dy);
     } else if (kaplama != KP_YOK) {
       anaEkranaDon();
-      if (oyunVar) { kaplamaAc(KP_OYUN); oyunDegisti = true; }
     } else {
       sahneDokun(dx, dy);
     }
@@ -1899,7 +1923,7 @@ void loop() {
     if (oyunDegisti) { oyunDegisti = false; oyunCiz(); }
     // 30 dk hamle yoksa kapanır. Dikkat: 'ms' döngü başında alındı, oyun bu turda başladıysa ondan büyük olur;
     // bu yüzden taze millis() ile bakılır (eskiden oyun açılır açılmaz kapanıyordu).
-    if (millis() - oyunSonHamle > 30UL * 60 * 1000) oyunKapat();
+    if (millis() - oyunSonHamle > 30UL * 60 * 1000) oyunGizle();   // oyun silinmez
   } else if (ms - sonKare >= 100) {
     sonKare = ms; kpKare++;
     W = FW; H = FH;
